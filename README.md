@@ -1,6 +1,6 @@
 # CloudSeed
 
-轻量、自托管的 Cloudflare DNS 与 R2 对象存储控制台。基于 Cloudflare 官方开源设计系统 [Kumo](https://github.com/cloudflare/kumo) 构建，提供中文界面、深浅色自适应、全页骨架屏、多账号加密管理与 Docker Compose 一键部署。
+轻量、自托管的 Cloudflare DNS 与 R2 对象存储控制台。基于 Cloudflare 官方开源设计系统 [Kumo](https://github.com/cloudflare/kumo) 构建，提供中文界面、深浅色自适应、多账号加密管理与 Docker Compose 一键部署。
 
 [![CloudSeed Docker](https://github.com/haoch1/CloudSeed/actions/workflows/docker.yml/badge.svg)](https://github.com/haoch1/CloudSeed/actions/workflows/docker.yml)
 · [镜像包 (GHCR)](https://github.com/haoch1/CloudSeed/pkgs/container/cloudseed)
@@ -15,7 +15,7 @@
 | **多账号与安全** | 管理多个 Cloudflare 账号并独立校验 DNS / R2 连通性；Token 与 S3 密钥经 AES-256-GCM 加密落盘，接口零明文回传；支持自定义会话有效期（12 小时至 90 天）、改密全端失效与操作审计全文检索 |
 | **DNS 管理** | 自动处理分页读取全部域名与记录；支持常见记录及 `SRV` / `CAA` / `HTTPS` / `SVCB` 等结构化 JSON 记录；行内编辑、一键代理切换、多维筛选、批量操作（单次最多 200 条）与 JSON 导入导出 |
 | **R2 对象存储** | 浏览器通过预签名 URL 直传 R2（支持多小文件并发与 > 32 MiB 的 3 路并发分片上传、指数退避重试及完成后校验）；目录导航、复制/移动（单文件最大 5 GiB）、自定义域名直链、15 分钟–7 天临时分享，以及自定义域名、`r2.dev`、CORS 与生命周期配置 |
-| **预览与交互体验** | 在线预览图片、音视频、PDF 及 1 MiB 以内的代码高亮、Markdown（防 HTML 执行与外链图自动加载）与 CSV/TSV 表格；首屏与页面级骨架屏、跟随系统与手动切换的深浅色主题，以及 `/demo/overview` 免登录演示模式 |
+| **预览与交互体验** | 在线预览图片、音视频、PDF 及 1 MiB 以内的代码高亮、Markdown（防 HTML 执行与外链图自动加载）与 CSV/TSV 表格；支持跟随系统与手动切换的深浅色主题，以及 `/demo/overview` 免登录演示模式 |
 | **性能与部署** | 内置零依赖 Brotli / Gzip 响应压缩、静态哈希资源不可变缓存、R2 S3 长连接池复用与 DNS Zone 归属短时缓存；单容器运行（Node.js 24 + 内置 SQLite），无外部数据库依赖 |
 
 ---
