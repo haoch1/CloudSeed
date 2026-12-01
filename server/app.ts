@@ -11,6 +11,7 @@ import { authRoutes, requireAuth } from "./auth.js";
 import { accountRoutes } from "./accounts.js";
 import { dnsRoutes } from "./dns.js";
 import { cachedS3Client, r2Routes } from "./r2.js";
+import { compressMiddleware } from "./compress.js";
 import {
   auditActionForRequest,
   type AuditDescription,
@@ -45,6 +46,7 @@ export function createApp(store: Store, r2Client = cachedS3Client) {
   );
   app.use(express.json({ limit: "2mb" }));
   app.use(cookieParser());
+  app.use(compressMiddleware());
   app.use("/api", (request, response, next) => {
     response.set("Cache-Control", "no-store");
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
@@ -52,9 +54,16 @@ export function createApp(store: Store, r2Client = cachedS3Client) {
         return next(new ApiError(403, "请求来源校验失败"));
       const origin = request.get("Origin");
       if (origin) {
-        const expected = process.env.PUBLIC_URL
-          ? new URL(process.env.PUBLIC_URL).origin
-          : `${request.protocol}://${request.get("host")}`;
+        let expected: string;
+        if (process.env.PUBLIC_URL) {
+          try {
+            expected = new URL(process.env.PUBLIC_URL).origin;
+          } catch {
+            return next(new ApiError(500, "PUBLIC_URL 配置格式不正确"));
+          }
+        } else {
+          expected = `${request.protocol}://${request.get("host")}`;
+        }
         // Vite 开发代理保留前端 Origin
         const localDev =
           process.env.NODE_ENV !== "production" &&
