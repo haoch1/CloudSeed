@@ -34,6 +34,7 @@ import {
 import { api, isDemoMode } from "./api";
 import { resetDemoSession } from "./demo-session";
 import { AccountContext } from "./context";
+import { applyTheme, getInitialTheme, readStorage, writeStorage } from "./theme";
 import {
   AuthSkeleton,
   PageSkeleton,
@@ -173,11 +174,9 @@ function Shell({ username }: { username: string }) {
     queryFn: ({ signal }) => api<Account[]>("/accounts", { signal }),
   });
   const [selected, setSelected] = useState(
-    () => localStorage.getItem(accountStorageKey) || "",
+    () => readStorage(accountStorageKey) || "",
   );
-  const [dark, setDark] = useState(
-    () => localStorage.getItem("cloudseed-theme") === "dark",
-  );
+  const [dark, setDark] = useState(() => getInitialTheme() === "dark");
   const account =
     accounts.data?.find((item) => item.id === selected) ?? accounts.data?.[0];
   const navigate = useNavigate();
@@ -196,13 +195,14 @@ function Shell({ username }: { username: string }) {
     };
   }, []);
   useEffect(() => {
-    document.documentElement.dataset.mode = dark ? "dark" : "light";
-    localStorage.setItem("cloudseed-theme", dark ? "dark" : "light");
+    const mode = dark ? "dark" : "light";
+    applyTheme(mode);
+    writeStorage("cloudseed-theme", mode);
   }, [dark]);
   const changeAccount = useCallback(
     (id: string) => {
       setSelected(id);
-      localStorage.setItem(accountStorageKey, id);
+      writeStorage(accountStorageKey, id);
       navigate(location.pathname);
     },
     [accountStorageKey, location.pathname, navigate],

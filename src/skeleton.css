@@ -9,7 +9,7 @@
   white-space: nowrap;
 }
 
-.skeleton-line,
+.cs-skeleton-line,
 .skeleton-preview-block {
   display: block;
   min-width: 0;
@@ -40,7 +40,7 @@
   gap: 8px;
 }
 
-.skeleton-toolbar .skeleton-line + .skeleton-line { flex-shrink: 0; }
+.skeleton-toolbar .cs-skeleton-line + .cs-skeleton-line { flex-shrink: 0; }
 
 .resource-search > .skeleton-toolbar {
   flex: 1;
@@ -111,12 +111,38 @@ body:has(.boot-skeleton) { margin: 0; }
 .skeleton-boot-label { width: 4rem; }
 .skeleton-boot-control { height: 2.25rem; }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) .boot-skeleton {
+    background: #111;
+  }
+  :root:not([data-mode="light"]) .boot-skeleton .auth-card {
+    background: #181818;
+    border-color: #2c2c2c;
+  }
+  :root:not([data-mode="light"]) .cs-skeleton-line,
+  :root:not([data-mode="light"]) .skeleton-preview-block {
+    background: rgba(255, 255, 255, 0.13);
+  }
+}
+
+[data-mode="dark"] .boot-skeleton {
+  background: var(--color-kumo-canvas, #111);
+}
+[data-mode="dark"] .boot-skeleton .auth-card {
+  background: var(--color-kumo-base, #181818);
+  border-color: var(--color-kumo-line, #2c2c2c);
+}
+[data-mode="dark"] .cs-skeleton-line,
+[data-mode="dark"] .skeleton-preview-block {
+  background: color-mix(in srgb, var(--text-color-kumo-default, #f3f3f3) 13%, transparent);
+}
+
 @media (max-width: 600px) {
   .skeleton-table-row,
   .skeleton-table-footer { padding-inline: 13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-line,
+  .cs-skeleton-line,
   .skeleton-preview-block { animation: none; }
 }

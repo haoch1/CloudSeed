@@ -25,7 +25,7 @@ export function SkeletonLine({
   return (
     <span
       aria-hidden="true"
-      className="skeleton-line"
+      className="cs-skeleton-line"
       style={{ width, height }}
     />
   );
@@ -48,7 +48,7 @@ export function SkeletonRegion({
   );
 }
 
-function TableShape({
+export function TableShape({
   kind,
   rows,
   header,
