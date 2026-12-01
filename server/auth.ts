@@ -79,6 +79,15 @@ function setSessionCookie(
   });
 }
 
+function clearSessionCookie(request: Request, response: Response) {
+  response.clearCookie(cookieName, {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: request.secure,
+    path: "/",
+  });
+}
+
 function activeSession(
   store: Store,
   request: Request,
@@ -170,13 +179,15 @@ export function authRoutes(store: Store): Router {
     const input = legacyLoginSchema
       .extend({ setupToken: z.string().min(1).max(256) })
       .parse(request.body);
-    if (store.db.prepare("SELECT id FROM admin WHERE id = 1").get())
-      throw new ApiError(409, "管理员已初始化");
-    if (!equalSecret(input.setupToken, store.setupToken))
+    if (!equalSecret(input.setupToken, store.setupToken)) {
+      if (store.db.prepare("SELECT id FROM admin WHERE id = 1").get())
+        throw new ApiError(409, "管理员已初始化");
       throw new ApiError(403, "初始化码不正确，请查看服务启动日志");
-    store.db
-      .prepare("INSERT INTO admin(id,email,password) VALUES(1,?,?)")
+    }
+    const result = store.db
+      .prepare("INSERT OR IGNORE INTO admin(id,email,password) VALUES(1,?,?)")
       .run(input.email.toLowerCase(), hashPassword(input.password));
+    if (!result.changes) throw new ApiError(409, "管理员已初始化");
     openSession(request, response);
     store.audit("初始化管理员", "", input.email);
     response.json({ ok: true });
@@ -201,7 +212,7 @@ export function authRoutes(store: Store): Router {
       store.db
         .prepare("DELETE FROM sessions WHERE token = ?")
         .run(hashToken(token));
-    response.clearCookie(cookieName, { path: "/" });
+    clearSessionCookie(request, response);
     response.json({ ok: true });
   });
   router.get("/session-duration", requireAuth(store), (_request, response) => {
@@ -294,7 +305,7 @@ export function authRoutes(store: Store): Router {
       store.db.exec("ROLLBACK");
       throw error;
     }
-    response.clearCookie(cookieName, { path: "/" });
+    clearSessionCookie(request, response);
     store.audit("修改管理员密码", "", "管理员");
     response.json({ ok: true });
   });
