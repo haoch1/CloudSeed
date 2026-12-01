@@ -198,23 +198,29 @@ function RecordForm({
                   : `${rawName}.${zoneName}`;
             let structuredData: Record<string, unknown> | undefined;
             if (structuredTypes.includes(type)) {
+              let parsed: unknown;
               try {
-                structuredData = JSON.parse(String(form.get("data")));
+                parsed = JSON.parse(String(form.get("data")));
               } catch {
                 throw new Error("结构化数据 JSON 格式不正确");
               }
+              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                throw new Error("结构化数据必须是 JSON 对象");
+              }
+              structuredData = parsed as Record<string, unknown>;
             }
             const input = {
               type,
               name,
-              content: String(form.get("content") || ""),
               ttl: isProxied ? 1 : ttl,
               proxied: isProxied,
               comment: String(form.get("comment") || ""),
               ...(type === "MX"
                 ? { priority: Number(form.get("priority")) }
                 : {}),
-              ...(structuredData !== undefined ? { data: structuredData } : {}),
+              ...(structuredData !== undefined
+                ? { data: structuredData }
+                : { content: String(form.get("content") || "") }),
             };
             await api(`${base}/records${record ? `/${record.id}` : ""}`, {
               method: record ? "PATCH" : "POST",
@@ -681,7 +687,14 @@ export default function Dns() {
                       throw new Error(
                         "请选择包含 1–200 条记录的 JSON 数组文件",
                       );
-                    setImporting(data);
+                    if (
+                      data.some(
+                        (item) =>
+                          !item || typeof item !== "object" || Array.isArray(item),
+                      )
+                    )
+                      throw new Error("导入文件的每条记录必须是 JSON 对象");
+                    setImporting(data as Record<string, unknown>[]);
                   });
                 event.target.value = "";
               }}
