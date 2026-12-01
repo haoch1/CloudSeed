@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import {
@@ -20,6 +20,7 @@ import {
   ApiError,
   bucketPath,
   cfId,
+  Cloudflare,
   jurisdictionSchema,
 } from "./cloudflare.js";
 import { hashToken } from "./security.js";
@@ -28,12 +29,23 @@ import type { Store } from "./store.js";
 import type { Bucket, ObjectPage, Zone } from "../shared/types.js";
 import { r2UploadAction } from "../shared/audit.js";
 
+const cf = (response: Response) => response.locals.cf as Cloudflare;
 const s3ClientCache = new Map<string, S3Client>();
 const maxS3Clients = 32;
 
 export function destroyS3Clients(): void {
   for (const client of s3ClientCache.values()) client.destroy();
   s3ClientCache.clear();
+}
+
+export function evictS3Clients(accountId: string): void {
+  const prefix = `${accountId}:`;
+  for (const [key, client] of s3ClientCache) {
+    if (key.startsWith(prefix)) {
+      client.destroy();
+      s3ClientCache.delete(key);
+    }
+  }
 }
 
 const objectKey = z
@@ -127,9 +139,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
     do {
       const query = new URLSearchParams({ per_page: "1000" });
       if (cursor) query.set("cursor", cursor);
-      const { result, info } = await accountClient(
-        response.locals.account,
-      ).call<{ buckets: Bucket[] }>(
+      const { result, info } = await cf(response).call<{ buckets: Bucket[] }>(
         `/accounts/${response.locals.account.accountId}/r2/buckets?${query}`,
         { jurisdiction: response.locals.jurisdiction },
       );
@@ -154,7 +164,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
       action: "创建 R2 桶",
       resource: input.name,
     };
-    const { result } = await accountClient(response.locals.account).call(
+    const { result } = await cf(response).call(
       `/accounts/${response.locals.account.accountId}/r2/buckets`,
       {
         method: "POST",
@@ -177,7 +187,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
     };
     if (input.confirmation !== response.locals.bucket)
       throw new ApiError(400, "请输入完整桶名称确认删除");
-    await accountClient(response.locals.account).call(
+    await cf(response).call(
       bucketPath(response.locals.account, response.locals.bucket),
       { method: "DELETE", jurisdiction: response.locals.jurisdiction },
     );
@@ -406,7 +416,11 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
           .int()
           .min(0)
           .max(5 * 1024 ** 4),
-        contentType: z.string().max(255).default("application/octet-stream"),
+        contentType: z
+          .string()
+          .max(255)
+          .regex(/^[^\r\n]+$/, "Content-Type 格式不正确")
+          .default("application/octet-stream"),
         overwrite: z.boolean().default(false),
       })
       .parse(request.body);
@@ -583,8 +597,16 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         response.locals.account,
         response.locals.jurisdiction,
       );
+      let head:
+        | { ContentLength?: number; Metadata?: Record<string, string> }
+        | undefined;
       if (upload.upload_id) {
         if (!input.parts?.length) throw new ApiError(400, "缺少分片列表");
+        if (
+          new Set(input.parts.map((part) => part.PartNumber)).size !==
+          input.parts.length
+        )
+          throw new ApiError(400, "分片编号重复");
         try {
           await s3.send(
             new CompleteMultipartUploadCommand({
@@ -602,7 +624,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
           );
         } catch (error) {
           // 完成请求可能已在 R2 成功，通过对象标识核对后允许安全重试
-          const head = await s3
+          const recovered = await s3
             .send(
               new HeadObjectCommand({
                 Bucket: upload.bucket,
@@ -611,13 +633,14 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
             )
             .catch(() => undefined);
           if (
-            head?.Metadata?.["cloudseed-upload"] !== upload.id ||
-            head.ContentLength !== upload.size
+            recovered?.Metadata?.["cloudseed-upload"] !== upload.id ||
+            recovered.ContentLength !== upload.size
           )
             throw error;
+          head = recovered;
         }
       }
-      const head = await s3.send(
+      head ??= await s3.send(
         new HeadObjectCommand({
           Bucket: upload.bucket,
           Key: upload.object_key,
@@ -682,7 +705,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
   ]) {
     router.get(`/buckets/:bucket/${setting}`, async (_request, response) => {
       try {
-        const { result } = await accountClient(response.locals.account).call(
+        const { result } = await cf(response).call(
           `${bucketPath(response.locals.account, response.locals.bucket)}/${setting}`,
           { jurisdiction: response.locals.jurisdiction },
         );
@@ -714,7 +737,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         action,
         resource: response.locals.bucket,
       };
-      await accountClient(response.locals.account).call(
+      await cf(response).call(
         `${bucketPath(response.locals.account, response.locals.bucket)}/${setting}`,
         {
           method: "PUT",
@@ -730,7 +753,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
     const input = z.object({ enabled: z.boolean() }).parse(request.body);
     const action = input.enabled ? "开启 r2.dev 访问" : "关闭 r2.dev 访问";
     response.locals.auditAttempt = { action, resource: response.locals.bucket };
-    const { result } = await accountClient(response.locals.account).call(
+    const { result } = await cf(response).call(
       `${bucketPath(response.locals.account, response.locals.bucket)}/domains/managed`,
       {
         method: "PUT",
@@ -750,31 +773,28 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         minTLS: z.enum(["1.2", "1.3"]).default("1.2"),
       })
       .parse(request.body);
+    const domain = input.domain.toLowerCase();
     response.locals.auditAttempt = {
       action: "绑定 R2 自定义域名",
-      resource: input.domain,
+      resource: domain,
     };
-    const { result: zone } = await accountClient(response.locals.account).call<
+    const { result: zone } = await cf(response).call<
       Zone & { account: { id: string } }
     >(`/zones/${input.zoneId}`);
     if (
       zone.account.id !== response.locals.account.accountId ||
-      !(input.domain === zone.name || input.domain.endsWith(`.${zone.name}`))
+      !(domain === zone.name || domain.endsWith(`.${zone.name}`))
     )
       throw new ApiError(400, "请选择同账号下对应的域名");
-    const { result } = await accountClient(response.locals.account).call(
+    const { result } = await cf(response).call(
       `${bucketPath(response.locals.account, response.locals.bucket)}/domains/custom`,
       {
         method: "POST",
-        body: input,
+        body: { ...input, domain },
         jurisdiction: response.locals.jurisdiction,
       },
     );
-    store.audit(
-      "绑定 R2 自定义域名",
-      response.locals.account.name,
-      input.domain,
-    );
+    store.audit("绑定 R2 自定义域名", response.locals.account.name, domain);
     response.json(result);
   });
   router.delete(
@@ -785,7 +805,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         action: "解绑 R2 自定义域名",
         resource: domain,
       };
-      await accountClient(response.locals.account).call(
+      await cf(response).call(
         `${bucketPath(response.locals.account, response.locals.bucket)}/domains/custom/${encodeURIComponent(domain)}`,
         { method: "DELETE", jurisdiction: response.locals.jurisdiction },
       );

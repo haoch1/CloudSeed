@@ -582,20 +582,23 @@ async function dispatch(path: string, options: DemoOptions): Promise<unknown> {
   }
   if (action === "domains/custom") {
     if (method === "GET") return { domains: bucket.domains };
+    const domainName = String(body.domain || "")
+      .trim()
+      .toLowerCase();
     const zone = required(
       (zones.get(account.id) ?? []).find((item) => item.id === body.zoneId),
       "请选择同账号下的域名",
     );
-    if (!(body.domain === zone.name || body.domain.endsWith(`.${zone.name}`)))
+    if (!(domainName === zone.name || domainName.endsWith(`.${zone.name}`)))
       throw new Error("访问域名与所选域名不匹配");
     const domain: BucketDomain = {
-      domain: body.domain,
+      domain: domainName,
       zoneId: zone.id,
       enabled: true,
       status: { ownership: "active", ssl: "active" },
     };
     bucket.domains.push(domain);
-    log("绑定 R2 自定义域名", account.id, body.domain);
+    log("绑定 R2 自定义域名", account.id, domainName);
     return domain;
   }
   if (
