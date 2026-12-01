@@ -18,9 +18,10 @@ import type { AuditEntry } from "../../shared/types";
 import { displayAuditAction } from "../../shared/audit";
 
 export default function Audit() {
-  const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const searchTerm = useDebouncedValue(search.trim(), 250);
+  const [pagination, setPagination] = useState({ page: 1, term: "" });
+  const page = pagination.term === searchTerm ? pagination.page : 1;
   const query = useQuery({
     queryKey: ["audit", page, searchTerm],
     queryFn: ({ signal }) => {
@@ -32,6 +33,7 @@ export default function Audit() {
     },
     placeholderData: keepPreviousData,
   });
+  const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / 50));
   return (
     <>
       <PageHeader title="操作记录" />
@@ -43,10 +45,7 @@ export default function Audit() {
             placeholder="搜索操作记录"
             value={search}
             maxLength={200}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
+            onChange={(event) => setSearch(event.target.value)}
           />
         </div>
         <RefreshButton
@@ -117,15 +116,21 @@ export default function Audit() {
                 <Button
                   size="sm"
                   disabled={page === 1}
-                  onClick={() => setPage((current) => current - 1)}
+                  onClick={() =>
+                    setPagination({ page: page - 1, term: searchTerm })
+                  }
                 >
                   上一页
                 </Button>
-                <span>{page}</span>
+                <span>
+                  第 {page} / {totalPages} 页
+                </span>
                 <Button
                   size="sm"
-                  disabled={page * 50 >= query.data.total}
-                  onClick={() => setPage((current) => current + 1)}
+                  disabled={page >= totalPages}
+                  onClick={() =>
+                    setPagination({ page: page + 1, term: searchTerm })
+                  }
                 >
                   下一页
                 </Button>
