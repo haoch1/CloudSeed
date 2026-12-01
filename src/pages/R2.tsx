@@ -1,7 +1,15 @@
 import { Select } from "@cloudflare/kumo/components/select";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -45,6 +53,7 @@ import {
   BucketSettingsShape,
   PreviewSkeleton,
   SkeletonRegion,
+  TableShape,
   TableSkeleton,
   ToolbarShape,
 } from "../Skeleton";
@@ -165,17 +174,6 @@ function FilePreview({
     url: string;
     status: "loaded" | "failed";
   }>();
-  const link = useQuery({
-    queryKey: ["preview", base, jurisdiction, item.key],
-    queryFn: () =>
-      request<{
-        url: string;
-      }>(`${base}/link`, {
-        method: "POST",
-        body: { key: item.key },
-      }),
-    gcTime: 0,
-  });
   const extension = item.key.split(".").at(-1)?.toLowerCase() || "";
   const isText = [
     "txt",
@@ -227,15 +225,52 @@ function FilePreview({
         : textSupported
           ? "text"
           : "compact";
+  const link = useQuery({
+    queryKey: ["preview", base, jurisdiction, item.key],
+    queryFn: ({ signal }) =>
+      request<{
+        url: string;
+      }>(`${base}/link`, {
+        method: "POST",
+        body: { key: item.key },
+        signal,
+      }),
+    enabled: isMedia || textSupported,
+    gcTime: 0,
+  });
   const mediaUrl = link.data?.url;
+  useEffect(() => {
+    if (!mediaUrl?.startsWith("blob:")) return;
+    return () => {
+      URL.revokeObjectURL(mediaUrl);
+    };
+  }, [mediaUrl]);
   const mediaStatus =
     mediaResult?.url === mediaUrl ? mediaResult?.status : undefined;
-  const markMediaLoaded = () => {
-    if (mediaUrl) setMediaResult({ url: mediaUrl, status: "loaded" });
-  };
-  const markMediaFailed = () => {
+  const markMediaLoaded = useCallback(() => {
+    if (mediaUrl) {
+      setMediaResult((current) =>
+        current?.url === mediaUrl && current.status === "loaded"
+          ? current
+          : { url: mediaUrl, status: "loaded" },
+      );
+    }
+  }, [mediaUrl]);
+  const markMediaFailed = useCallback(() => {
     if (mediaUrl) setMediaResult({ url: mediaUrl, status: "failed" });
-  };
+  }, [mediaUrl]);
+  const imageRef = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (node?.complete && node.naturalWidth > 0) markMediaLoaded();
+    },
+    [markMediaLoaded],
+  );
+  const mediaElementRef = useCallback(
+    (node: HTMLMediaElement | null) => {
+      if ((node?.readyState ?? 0) >= 1) markMediaLoaded();
+    },
+    [markMediaLoaded],
+  );
   const text = useQuery({
     queryKey: ["preview-text", base, jurisdiction, item.key],
     queryFn: async ({ signal }) => {
@@ -272,7 +307,12 @@ function FilePreview({
         />
       </div>
       <div className="preview-body">
-        {link.isPending ? (
+        {!isMedia && !textSupported ? (
+          <EmptyState
+            title="下载后查看此文件"
+            description="文本预览支持 1 MiB 以内的文件"
+          />
+        ) : link.isPending ? (
           <PreviewSkeleton kind={previewKind} toolbar={isMedia} />
         ) : link.error ? (
           <ErrorState error={link.error} />
@@ -316,6 +356,7 @@ function FilePreview({
                   <div className={`preview-media-stage preview-media-content ${isAudio ? "is-audio" : ""}`}>
                     {isImage ? (
                       <img
+                        ref={imageRef}
                         alt={item.key}
                         src={mediaUrl}
                         onLoad={markMediaLoaded}
@@ -323,6 +364,7 @@ function FilePreview({
                       />
                     ) : isVideo ? (
                       <video
+                        ref={mediaElementRef}
                         controls
                         preload="metadata"
                         src={mediaUrl}
@@ -331,6 +373,7 @@ function FilePreview({
                       />
                     ) : (
                       <audio
+                        ref={mediaElementRef}
                         controls
                         preload="metadata"
                         src={mediaUrl}
@@ -343,21 +386,14 @@ function FilePreview({
               </div>
             )}
           </div>
-        ) : textSupported ? (
-          text.isPending ? (
-            <PreviewSkeleton kind="text" />
-          ) : text.error ? (
-            <ErrorState error={text.error} />
-          ) : (
-            <Suspense fallback={<PreviewSkeleton kind="text" />}>
-              <TextPreview text={text.data ?? ""} extension={extension} />
-            </Suspense>
-          )
+        ) : text.isPending ? (
+          <PreviewSkeleton kind="text" />
+        ) : text.error ? (
+          <ErrorState error={text.error} />
         ) : (
-          <EmptyState
-            title="下载后查看此文件"
-            description="文本预览支持 1 MiB 以内的文件"
-          />
+          <Suspense fallback={<PreviewSkeleton kind="text" />}>
+            <TextPreview text={text.data ?? ""} extension={extension} />
+          </Suspense>
         )}
       </div>
       <div className="modal-footer">
@@ -400,7 +436,9 @@ function CopyFile({
                   method: "POST",
                   body: {
                     key: item.key,
-                    destinationKey: data.get("destinationKey"),
+                    destinationKey: String(
+                      data.get("destinationKey") || "",
+                    ).trim(),
                     destinationBucket: data.get("destinationBucket"),
                     move,
                   },
@@ -586,7 +624,7 @@ function Objects({
   const { pending, run } = useAction();
   const query = new URLSearchParams({ prefix, ...(cursor ? { cursor } : {}) });
   const objects = useQuery({
-    queryKey: ["objects", base, prefix, cursor],
+    queryKey: ["objects", base, jurisdiction, prefix, cursor],
     queryFn: ({ signal }) =>
       request<ObjectPage>(`${base}/objects?${query}`, { signal }),
   });
@@ -608,7 +646,11 @@ function Objects({
     );
   }
   async function startUploads(files: File[], retry?: UploadTask) {
-    if (uploading) return;
+    if (uploading) {
+      notify("当前正在上传，请等待完成后再添加", true);
+      return;
+    }
+    if (!retry && !files.length) return;
     const next = retry
       ? [{ ...retry, status: "queued" as const, error: undefined, progress: 0 }]
       : files.map((file) => ({
@@ -623,35 +665,51 @@ function Objects({
     setUploading(true);
     const batchController = new AbortController();
     next.forEach((task) => controllers.current.set(task.id, batchController));
-    for (const task of next) {
-      if (batchController.signal.aborted) {
-        updateTask(task.id, { status: "cancelled" });
-        continue;
+    let uploadedAny = false;
+    const canParallel =
+      next.length > 1 &&
+      next.every((task) => task.file.size <= 32 * 1024 ** 2) &&
+      new Set(next.map((task) => task.key)).size === next.length;
+    let cursorIndex = 0;
+    const runWorker = async () => {
+      while (cursorIndex < next.length) {
+        const task = next[cursorIndex++];
+        if (batchController.signal.aborted) {
+          updateTask(task.id, { status: "cancelled" });
+          continue;
+        }
+        updateTask(task.id, { status: "uploading" });
+        try {
+          await uploadFile(
+            base,
+            task.file,
+            task.key,
+            true,
+            batchController.signal,
+            (progress) => updateTask(task.id, { progress }),
+            request,
+          );
+          uploadedAny = true;
+          updateTask(task.id, { status: "done", progress: 100 });
+        } catch (error) {
+          updateTask(task.id, {
+            status: batchController.signal.aborted ? "cancelled" : "failed",
+            error: (error as Error).message,
+          });
+        } finally {
+          controllers.current.delete(task.id);
+        }
       }
-      updateTask(task.id, { status: "uploading" });
-      try {
-        await uploadFile(
-          base,
-          task.file,
-          task.key,
-          true,
-          batchController.signal,
-          (progress) => updateTask(task.id, { progress }),
-          request,
-        );
-        updateTask(task.id, { status: "done", progress: 100 });
-      } catch (error) {
-        updateTask(task.id, {
-          status: batchController.signal.aborted ? "cancelled" : "failed",
-          error: (error as Error).message,
-        });
-      } finally {
-        controllers.current.delete(task.id);
-      }
-    }
+    };
+    const workerCount = canParallel ? Math.min(3, next.length) : 1;
+    await Promise.all(Array.from({ length: workerCount }, runWorker));
     next.forEach((task) => controllers.current.delete(task.id));
     setUploading(false);
-    await client.invalidateQueries({ queryKey: ["objects", base] });
+    if (uploadedAny) {
+      await client.invalidateQueries({
+        queryKey: ["objects", base, jurisdiction],
+      });
+    }
   }
   const filteredObjects = useMemo(() => {
     const keyword = search.toLowerCase();
@@ -674,7 +732,9 @@ function Objects({
   const objectPath = `${bucket}/${prefix}`;
   async function refresh() {
     setSelected(new Set());
-    await client.invalidateQueries({ queryKey: ["objects", base] });
+    await client.invalidateQueries({
+      queryKey: ["objects", base, jurisdiction],
+    });
   }
   async function download(item: ObjectItem) {
     const result = await request<{
@@ -688,6 +748,9 @@ function Objects({
     anchor.download = item.key.split("/").at(-1) || "download";
     anchor.rel = "noreferrer";
     anchor.click();
+    if (result.url.startsWith("blob:")) {
+      setTimeout(() => URL.revokeObjectURL(result.url), 60_000);
+    }
   }
   return (
     <div
@@ -713,7 +776,6 @@ function Objects({
         event.preventDefault();
         dragDepth.current = 0;
         setDragging(false);
-        if (uploading) return;
         void startUploads(Array.from(event.dataTransfer.files));
       }}
     >
@@ -1298,7 +1360,12 @@ export default function R2() {
             <BucketSettingsShape />
           ) : (
             <section className="panel">
-              <TableSkeleton kind={bucket ? "objects" : "buckets"} label="正在加载列表" footer />
+              <TableShape
+                kind={bucket ? "objects" : "buckets"}
+                rows={5}
+                header
+                footer
+              />
             </section>
           )}
         </SkeletonRegion>

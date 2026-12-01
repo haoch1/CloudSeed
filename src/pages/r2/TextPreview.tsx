@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { CopyIcon, FileTextIcon, TableIcon } from "@phosphor-icons/react";
 import { Highlight } from "prism-react-renderer";
 import Markdown from "react-markdown";
@@ -35,7 +35,13 @@ const maxHighlightedLines = 4_000;
 const maxTableRows = 200;
 const maxTableColumns = 50;
 
-function CodeView({ text, extension }: { text: string; extension: string }) {
+const CodeView = memo(function CodeView({
+  text,
+  extension,
+}: {
+  text: string;
+  extension: string;
+}) {
   if (
     text.length > maxHighlightedCharacters ||
     text.split("\n", maxHighlightedLines + 1).length > maxHighlightedLines
@@ -72,9 +78,15 @@ function CodeView({ text, extension }: { text: string; extension: string }) {
       )}
     </Highlight>
   );
-}
+});
 
-function CsvView({ text, extension }: { text: string; extension: string }) {
+const CsvView = memo(function CsvView({
+  text,
+  extension,
+}: {
+  text: string;
+  extension: string;
+}) {
   const parsed = useMemo(
     () =>
       Papa.parse<string[]>(text, {
@@ -113,7 +125,38 @@ function CsvView({ text, extension }: { text: string; extension: string }) {
       </div>
     </>
   );
-}
+});
+
+const MarkdownView = memo(function MarkdownView({ text }: { text: string }) {
+  return (
+    <div className="preview-markdown">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        skipHtml
+        components={{
+          a: ({ href, children }) =>
+            href ? (
+              <a href={href} target="_blank" rel="noreferrer noopener">
+                {children}
+              </a>
+            ) : (
+              <span>{children}</span>
+            ),
+          img: ({ src, alt }) =>
+            src && /^https?:\/\//i.test(src) ? (
+              <a href={src} target="_blank" rel="noreferrer noopener">
+                图片：{alt || src}
+              </a>
+            ) : (
+              <span>图片：{alt || src || "未命名"}</span>
+            ),
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  );
+});
 
 export default function TextPreview({
   text,
@@ -175,29 +218,7 @@ export default function TextPreview({
       ) : isCsv ? (
         <CsvView text={text} extension={extension} />
       ) : (
-        <div className="preview-markdown">
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            skipHtml
-            components={{
-              a: ({ href, children }) => (
-                <a href={href} target="_blank" rel="noreferrer noopener">
-                  {children}
-                </a>
-              ),
-              img: ({ src, alt }) =>
-                src && /^https?:\/\//i.test(src) ? (
-                  <a href={src} target="_blank" rel="noreferrer noopener">
-                    图片：{alt || src}
-                  </a>
-                ) : (
-                  <span>图片：{alt || src || "未命名"}</span>
-                ),
-            }}
-          >
-            {text}
-          </Markdown>
-        </div>
+        <MarkdownView text={text} />
       )}
     </div>
   );

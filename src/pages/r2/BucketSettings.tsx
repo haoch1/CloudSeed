@@ -21,6 +21,24 @@ import {
 } from "../../ui";
 import { SkeletonLine, SkeletonRegion, TableSkeleton } from "../../Skeleton";
 import type { BucketDomain, Zone } from "../../../shared/types";
+
+function parseRulesConfig(raw: string): { rules?: Record<string, unknown>[] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("JSON 格式不正确，请检查语法");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("配置必须是包含 rules 数组的 JSON 对象");
+  }
+  const config = parsed as { rules?: unknown };
+  if (config.rules !== undefined && !Array.isArray(config.rules)) {
+    throw new Error("rules 字段必须是数组");
+  }
+  return config as { rules?: Record<string, unknown>[] };
+}
+
 function JsonSetting({
   title,
   path,
@@ -86,12 +104,9 @@ function JsonSetting({
               <Button
                 onClick={() =>
                   run(async () => {
-                    let current: { rules?: { id?: string }[] };
-                    try {
-                      current = JSON.parse(value);
-                    } catch {
-                      throw new Error("JSON 格式不正确，请检查语法");
-                    }
+                    const current = parseRulesConfig(value) as {
+                      rules?: { id?: string }[];
+                    };
                     const rules = (current.rules ?? []).filter(
                       (rule) => rule.id !== "cloudseed",
                     );
@@ -119,11 +134,7 @@ function JsonSetting({
               disabled={pending || draft === null}
               onClick={() =>
                 run(async () => {
-                  try {
-                    JSON.parse(value);
-                  } catch {
-                    throw new Error("JSON 格式不正确，请检查语法");
-                  }
+                  parseRulesConfig(value);
                   setConfirming(true);
                 })
               }
@@ -139,7 +150,10 @@ function JsonSetting({
           confirmText="保存规则"
           onClose={() => setConfirming(false)}
           onConfirm={async () => {
-            await request(path, { method: "PUT", body: JSON.parse(value) });
+            await request(path, {
+              method: "PUT",
+              body: parseRulesConfig(value),
+            });
             setDraft(null);
             await client.invalidateQueries({
               queryKey: ["bucket-setting", path, jurisdiction],
