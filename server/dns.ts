@@ -6,7 +6,9 @@ import {
   cfId,
   Cloudflare,
   dnsSchema,
+  type ManagedAccount,
 } from "./cloudflare.js";
+import { hashToken } from "./security.js";
 import type { Store } from "./store.js";
 import type { DnsRecord, Zone } from "../shared/types.js";
 import {
@@ -17,6 +19,42 @@ import {
 } from "../shared/audit.js";
 
 const cf = (response: Response) => response.locals.cf as Cloudflare;
+const zoneCacheTtlMs = 60_000;
+const maxZoneCacheEntries = 500;
+const zoneOwnershipCache = new Map<
+  string,
+  { zoneName: string; expiresAt: number }
+>();
+
+function zoneCacheKey(account: ManagedAccount, zoneId: string): string {
+  return `${account.accountId}:${hashToken(account.credentials.token)}:${zoneId}`;
+}
+
+function rememberZone(
+  account: ManagedAccount,
+  zoneId: string,
+  zoneName: string,
+  now = Date.now(),
+): void {
+  const key = zoneCacheKey(account, zoneId);
+  zoneOwnershipCache.delete(key);
+  if (zoneOwnershipCache.size >= maxZoneCacheEntries) {
+    const oldestKey = zoneOwnershipCache.keys().next().value;
+    if (oldestKey !== undefined) zoneOwnershipCache.delete(oldestKey);
+  }
+  zoneOwnershipCache.set(key, { zoneName, expiresAt: now + zoneCacheTtlMs });
+}
+
+export function evictZoneCache(accountId?: string): void {
+  if (!accountId) {
+    zoneOwnershipCache.clear();
+    return;
+  }
+  const prefix = `${accountId}:`;
+  for (const key of zoneOwnershipCache.keys()) {
+    if (key.startsWith(prefix)) zoneOwnershipCache.delete(key);
+  }
+}
 
 export function dnsRoutes(store: Store): Router {
   const router = Router({ mergeParams: true });
@@ -28,20 +66,40 @@ export function dnsRoutes(store: Store): Router {
     next();
   });
   router.get("/zones", async (_request, response) => {
-    response.json(
-      await cf(response).list<Zone>(
-        `/zones?account.id=${response.locals.account.accountId}`,
-      ),
+    const account = response.locals.account as ManagedAccount;
+    const zones = await cf(response).list<Zone & { account?: { id: string } }>(
+      `/zones?account.id=${account.accountId}`,
     );
+    const now = Date.now();
+    for (const zone of zones) {
+      if (zone.id && zone.name && zone.account?.id === account.accountId) {
+        rememberZone(account, zone.id, zone.name, now);
+      }
+    }
+    response.json(zones);
   });
   // 验证 Zone 归属，限制令牌可访问多个账号时的跨账号误操作
   router.use("/zones/:zone", async (request, response, next) => {
     const zoneId = cfId.parse(request.params.zone);
+    const account = response.locals.account as ManagedAccount;
+    const key = zoneCacheKey(account, zoneId);
+    const now = Date.now();
+    const cached = zoneOwnershipCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      zoneOwnershipCache.delete(key);
+      zoneOwnershipCache.set(key, cached);
+      response.locals.zoneId = zoneId;
+      response.locals.zoneName = cached.zoneName;
+      next();
+      return;
+    }
+    if (cached) zoneOwnershipCache.delete(key);
     const { result } = await cf(response).call<
       Zone & { account: { id: string } }
     >(`/zones/${zoneId}`);
-    if (result.account.id !== response.locals.account.accountId)
+    if (result.account.id !== account.accountId)
       throw new ApiError(403, "域名不属于当前账号");
+    rememberZone(account, zoneId, result.name, Date.now());
     response.locals.zoneId = zoneId;
     response.locals.zoneName = result.name;
     next();
