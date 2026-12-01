@@ -49,7 +49,9 @@ function AccountForm({
                   method: account ? "PATCH" : "POST",
                   body: input,
                 });
-                await client.invalidateQueries();
+                await client.invalidateQueries({
+                  predicate: (query) => query.queryKey[0] !== "auth",
+                });
                 onClose();
               },
               account ? "账号已更新" : "账号已添加",
@@ -124,6 +126,7 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
   const { accounts, account: active, setAccount } = useAccount();
   const [editing, setEditing] = useState<Account | "new" | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const client = useQueryClient();
   const { pending, run } = useAction();
   const notify = useToast();
@@ -200,8 +203,9 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
                         <Button
                           size="sm"
                           disabled={pending}
-                          onClick={() =>
-                            run(async () => {
+                          onClick={() => {
+                            setVerifyingId(account.id);
+                            void run(async () => {
                               const result = await api<{
                                 dns: boolean;
                                 r2: boolean;
@@ -213,10 +217,10 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
                                 `DNS ${result.dns ? "连接正常" : result.errors[0]}；R2 ${result.r2 ? "连接正常" : result.errors[1]}`,
                                 !result.dns || !result.r2,
                               );
-                            })
-                          }
+                            }).finally(() => setVerifyingId(null));
+                          }}
                         >
-                          验证连接
+                          {verifyingId === account.id ? "验证中…" : "验证连接"}
                         </Button>
                         <Button
                           size="sm"
@@ -265,7 +269,9 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
           confirmText="移除账号"
           onConfirm={async () => {
             await api(`/accounts/${deleting.id}`, { method: "DELETE" });
-            await client.invalidateQueries();
+            await client.invalidateQueries({
+              predicate: (query) => query.queryKey[0] !== "auth",
+            });
           }}
         >
           将移除此面板保存的账号连接
