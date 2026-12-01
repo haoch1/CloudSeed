@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Cloudflare, ApiError, cfId } from "./cloudflare.js";
+import { evictZoneCache } from "./dns.js";
+import { evictS3Clients } from "./r2.js";
 import { hashToken } from "./security.js";
 import type { Store, Credentials } from "./store.js";
 
@@ -108,8 +110,15 @@ export function accountRoutes(store: Store): Router {
     );
     if (store.hasAccountId(input.accountId, account.id))
       throw new ApiError(409, "该 Cloudflare 账号已添加");
-    response.json(store.saveAccount({ id: account.id, ...input, credentials }));
+    const saved = store.saveAccount({ id: account.id, ...input, credentials });
+    evictS3Clients(account.accountId);
+    evictZoneCache(account.accountId);
+    if (input.accountId !== account.accountId) {
+      evictS3Clients(input.accountId);
+      evictZoneCache(input.accountId);
+    }
     store.audit("更新账号", account.name, input.accountId);
+    response.json(saved);
   });
   router.post("/:id/verify", async (request, response) => {
     const account = store.getAccount(String(request.params.id));
@@ -140,7 +149,17 @@ export function accountRoutes(store: Store): Router {
       action: "移除面板账号",
       resource: account.accountId,
     };
-    store.db.prepare("DELETE FROM accounts WHERE id = ?").run(account.id);
+    store.db.exec("BEGIN IMMEDIATE");
+    try {
+      store.db.prepare("DELETE FROM uploads WHERE account_id = ?").run(account.id);
+      store.db.prepare("DELETE FROM accounts WHERE id = ?").run(account.id);
+      store.db.exec("COMMIT");
+    } catch (error) {
+      store.db.exec("ROLLBACK");
+      throw error;
+    }
+    evictS3Clients(account.accountId);
+    evictZoneCache(account.accountId);
     store.audit("移除面板账号", account.name, account.accountId);
     response.json({ ok: true });
   });
