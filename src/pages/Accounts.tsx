@@ -45,6 +45,11 @@ function AccountForm({
             run(
               async () => {
                 const input = Object.fromEntries(data);
+                if (
+                  Boolean(String(input.accessKeyId ?? "").trim()) !==
+                  Boolean(String(input.secretAccessKey ?? "").trim())
+                )
+                  throw new Error("请同时填写 R2 Access Key ID 和 Secret Access Key");
                 await api(`/accounts${account ? `/${account.id}` : ""}`, {
                   method: account ? "PATCH" : "POST",
                   body: input,
@@ -105,7 +110,7 @@ function AccountForm({
               name="secretAccessKey"
               type="password"
               autoComplete="new-password"
-              description={account ? "留空保留现有凭据" : undefined}
+              description={account ? "账号 ID 不变时，留空保留独立凭据" : undefined}
             />
           </FormDisclosure>
         </div>

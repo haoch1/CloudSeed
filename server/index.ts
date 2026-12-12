@@ -18,7 +18,8 @@ const server = createApp(store).listen(port, host, () => {
   console.log(`cloudseed 已启动 http://${host}:${port}`);
   if (initialAdmin) {
     console.log(`初始用户名 ${initialAdmin.username}`);
-    console.log(`初始密码 ${initialAdmin.password}`);
+    if (!process.env.CLOUDSEED_ADMIN_PASSWORD)
+      console.log(`初始密码 ${initialAdmin.password}`);
   }
 });
 

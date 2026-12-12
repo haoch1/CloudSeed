@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { Cloudflare, ApiError, cfId } from "./cloudflare.js";
 import { evictZoneCache } from "./dns.js";
@@ -12,7 +13,10 @@ const accountSchema = z.object({
   token: z.string().trim().max(512).optional(),
   accessKeyId: z.string().trim().max(256).optional(),
   secretAccessKey: z.string().trim().max(512).optional(),
-});
+}).refine(
+  (input) => Boolean(input.accessKeyId) === Boolean(input.secretAccessKey),
+  "请同时填写 R2 Access Key ID 和 Secret Access Key",
+);
 
 async function resolveS3(
   credentials: Credentials,
@@ -53,11 +57,6 @@ export function accountRoutes(store: Store): Router {
       resource: input.accountId,
     };
     if (!input.token) throw new ApiError(400, "请填写 Cloudflare API Token");
-    if (Boolean(input.accessKeyId) !== Boolean(input.secretAccessKey))
-      throw new ApiError(
-        400,
-        "请同时填写 R2 Access Key ID 和 Secret Access Key",
-      );
     if (store.hasAccountId(input.accountId))
       throw new ApiError(409, "该 Cloudflare 账号已添加");
     const client = new Cloudflare(input.token);
@@ -70,6 +69,9 @@ export function accountRoutes(store: Store): Router {
       },
       input.accountId,
     );
+    // 上游验证期间另一个请求可能已添加同一账号。
+    if (store.hasAccountId(input.accountId))
+      throw new ApiError(409, "该 Cloudflare 账号已添加");
     const account = store.saveAccount({ ...input, credentials });
     store.audit("添加账号", account.name, account.accountId);
     response.status(201).json(account);
@@ -85,29 +87,21 @@ export function accountRoutes(store: Store): Router {
     const input = accountSchema.parse(request.body);
     response.locals.auditAttempt.resource = input.accountId;
     const token = input.token || account.credentials.token;
+    const retainKeys =
+      input.accountId === account.accountId &&
+      !input.accessKeyId &&
+      (account.s3CredentialType === "manual" || token === account.credentials.token);
     const credentials = await resolveS3(
-      {
-        token,
-        accessKeyId:
-          input.accessKeyId ||
-          (token === account.credentials.token
-            ? account.credentials.accessKeyId
-            : undefined),
-        secretAccessKey:
-          input.secretAccessKey ||
-          (token === account.credentials.token
-            ? account.credentials.secretAccessKey
-            : undefined),
-      },
+      retainKeys
+        ? { ...account.credentials, token }
+        : { token, accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey },
       input.accountId,
     );
-    if (
-      Boolean(credentials.accessKeyId) !== Boolean(credentials.secretAccessKey)
-    )
-      throw new ApiError(400, "R2 凭据必须成对提供");
     await new Cloudflare(token).call(
       `/zones?account.id=${input.accountId}&per_page=1`,
     );
+    if (!isDeepStrictEqual(store.getAccount(account.id), account))
+      throw new ApiError(409, "账号已更新或移除，请刷新后重试");
     if (store.hasAccountId(input.accountId, account.id))
       throw new ApiError(409, "该 Cloudflare 账号已添加");
     const saved = store.saveAccount({ id: account.id, ...input, credentials });

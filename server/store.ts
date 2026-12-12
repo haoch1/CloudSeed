@@ -97,10 +97,8 @@ export class Store {
       .prepare("SELECT * FROM accounts WHERE id = ?")
       .get(id) as unknown as AccountRow | undefined;
     if (!row) return undefined;
-    return {
-      ...this.publicAccount(row),
-      credentials: decrypt<Credentials>(row.credentials, this.key),
-    };
+    const credentials = decrypt<Credentials>(row.credentials, this.key);
+    return { ...this.publicAccount(row, credentials), credentials };
   }
 
   hasAccountId(accountId: string, excludeId?: string): boolean {
@@ -138,7 +136,7 @@ export class Store {
     const row = this.db
       .prepare("SELECT * FROM accounts WHERE id = ?")
       .get(id) as unknown as AccountRow;
-    return this.publicAccount(row);
+    return this.publicAccount(row, input.credentials);
   }
 
   pruneStaleUploads(maxAgeMs = 7 * 24 * 60 * 60 * 1000): void {
@@ -205,8 +203,10 @@ export class Store {
     return { items: [], total: count.total };
   }
 
-  private publicAccount(row: AccountRow): Account {
-    const credentials = decrypt<Credentials>(row.credentials, this.key);
+  private publicAccount(
+    row: AccountRow,
+    credentials = decrypt<Credentials>(row.credentials, this.key),
+  ): Account {
     const hasS3 = Boolean(
       credentials.accessKeyId && credentials.secretAccessKey,
     );

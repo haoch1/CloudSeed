@@ -495,6 +495,39 @@ test("DNS Zone 归属缓存、R2 校验规则与账号清理", async () => {
     );
     assert.equal(zoneDetailCalls, 3);
 
+    const updateAccount = (fields: Record<string, string>) =>
+      req(`/accounts/${acc.id}`, "PATCH", { name: "主账号-改", accountId, ...fields });
+    const keys = { accessKeyId: "manual-id", secretAccessKey: "manual-secret" };
+    assert.equal((await updateAccount(keys)).status, 200);
+    for (const field of Object.keys(keys)) {
+      assert.equal((await updateAccount({ [field]: "incomplete" })).status, 400);
+    }
+    assert.equal((await updateAccount({ token: "rotated" })).status, 200);
+    assert.deepEqual(store.getAccount(acc.id)?.credentials, { token: "rotated", ...keys });
+    assert.equal(store.getAccount(acc.id)?.s3CredentialType, "manual");
+
+    // 模拟新请求先完成，旧请求不能在上游验证结束后写回旧 Token。
+    let signalValidation!: () => void;
+    let resume!: () => void;
+    const validating = new Promise<void>((resolve) => { signalValidation = resolve; });
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    const transport = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      signalValidation();
+      await paused;
+      return transport(input, init);
+    };
+    const stale = updateAccount({ token: "stale" });
+    await validating;
+    globalThis.fetch = transport;
+    try {
+      assert.equal((await updateAccount({ token: "current" })).status, 200);
+    } finally {
+      resume();
+    }
+    assert.equal((await stale).status, 409);
+    assert.equal(store.getAccount(acc.id)?.credentials.token, "current");
+
     // evictS3Clients 仅清理指定账号缓存
     const accA = {
       id: "1",

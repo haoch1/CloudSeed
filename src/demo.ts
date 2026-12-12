@@ -385,11 +385,13 @@ async function dispatch(path: string, options: DemoOptions): Promise<unknown> {
   );
   if (segments.length === 2) {
     if (method === "PATCH") {
+      const changedAccount = account.accountId !== body.accountId;
       account.name = body.name;
       account.accountId = body.accountId;
       if (body.accessKeyId && body.secretAccessKey)
         account.s3CredentialType = "manual";
-      else if (body.token) account.s3CredentialType = "token";
+      else if (changedAccount || (body.token && account.s3CredentialType !== "manual"))
+        account.s3CredentialType = "token";
       log("更新账号", account.id, account.accountId);
       return account;
     }
