@@ -441,7 +441,24 @@ a:focus-visible {
 }
 .search-input input {
   padding-left: 34px;
+  padding-right: 34px;
   width: 100%;
+}
+.search-input > button {
+  position: absolute;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-color-kumo-subtle);
+}
+.search-input > button:hover {
+  background: var(--color-kumo-tint);
+  color: var(--text-color-kumo-default);
 }
 .name-cell {
   display: flex;

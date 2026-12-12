@@ -21,7 +21,6 @@ import {
   DownloadIcon,
   LinkIcon,
   TrashIcon,
-  MagnifyingGlassIcon,
   CaretRightIcon,
   DotsThreeIcon,
   CopyIcon,
@@ -35,6 +34,7 @@ import { useAccount } from "../context";
 import {
   Button,
   RefreshButton,
+  SearchInput,
   Input,
   Text,
   PageHeader,
@@ -600,8 +600,9 @@ function Objects({
   setPrefix: (prefix: string) => void;
   request: typeof api;
 }) {
-  const [cursor, setCursor] = useState<string | undefined>();
-  const [history, setHistory] = useState<(string | undefined)[]>([]);
+  const [pagination, setPagination] = useState({ prefix, cursors: [] as string[] });
+  const cursors = pagination.prefix === prefix ? pagination.cursors : [];
+  const cursor = cursors.at(-1);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState<string[] | null>(null);
@@ -635,8 +636,7 @@ function Objects({
     [],
   );
   useEffect(() => {
-    setCursor(undefined);
-    setHistory([]);
+    setPagination({ prefix, cursors: [] });
     setSearch("");
     setSelected(new Set());
   }, [prefix]);
@@ -680,13 +680,19 @@ function Objects({
         }
         updateTask(task.id, { status: "uploading" });
         try {
+          let lastPercent = -1;
           await uploadFile(
             base,
             task.file,
             task.key,
             true,
             batchController.signal,
-            (progress) => updateTask(task.id, { progress }),
+            (progress) => {
+              const percent = Math.floor(progress);
+              if (percent === lastPercent) return;
+              lastPercent = percent;
+              updateTask(task.id, { progress: percent });
+            },
             request,
           );
           uploadedAny = true;
@@ -786,15 +792,7 @@ function Objects({
         </div>
       )}
       <div className="object-search">
-        <div className="search-input">
-          <MagnifyingGlassIcon size={18} />
-          <Input
-            aria-label="筛选当前页文件"
-            placeholder="筛选当前页对象"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
+        <SearchInput label="筛选当前页对象" value={search} onChange={setSearch} />
       </div>
       <div className="file-toolbar">
         <nav className="object-breadcrumbs" aria-label="对象路径">
@@ -918,7 +916,7 @@ function Objects({
               <div>
                 <strong className="ellipsis">{task.key}</strong>
                 {task.status === "uploading" && (
-                  <progress value={task.progress} max={100} />
+                  <progress aria-label={task.key} value={task.progress} max={100} />
                 )}
                 {task.error && task.status === "failed" && (
                   <small className="form-error">{task.error}</small>
@@ -1136,10 +1134,9 @@ function Objects({
             <div className="actions">
               <Button
                 size="sm"
-                disabled={!history.length}
+                disabled={!cursors.length}
                 onClick={() => {
-                  setCursor(history.at(-1));
-                  setHistory((current) => current.slice(0, -1));
+                  setPagination({ prefix, cursors: cursors.slice(0, -1) });
                   setSelected(new Set());
                 }}
               >
@@ -1149,8 +1146,8 @@ function Objects({
                 size="sm"
                 disabled={!objects.data?.cursor}
                 onClick={() => {
-                  setHistory((current) => [...current, cursor]);
-                  setCursor(objects.data!.cursor);
+                  if (!objects.data?.cursor) return;
+                  setPagination({ prefix, cursors: [...cursors, objects.data.cursor] });
                   setSelected(new Set());
                 }}
               >
@@ -1374,15 +1371,7 @@ export default function R2() {
       ) : !bucket ? (
         <>
           <div className="resource-search">
-            <div className="search-input">
-              <MagnifyingGlassIcon />
-              <Input
-                aria-label="搜索存储桶"
-                placeholder="搜索存储桶"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
+            <SearchInput label="搜索存储桶" value={search} onChange={setSearch} />
             <RefreshButton
               aria-label="刷新存储桶"
               loading={query.isFetching}

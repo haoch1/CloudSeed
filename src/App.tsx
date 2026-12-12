@@ -53,10 +53,14 @@ import {
 } from "./ui";
 import type { Account } from "../shared/types";
 import { Overview } from "./pages/Overview";
-const Dns = lazy(() => import("./pages/Dns"));
-const R2 = lazy(() => import("./pages/R2"));
-const Settings = lazy(() => import("./pages/Settings"));
-const Audit = lazy(() => import("./pages/Audit"));
+const loadDns = () => import("./pages/Dns");
+const loadR2 = () => import("./pages/R2");
+const loadSettings = () => import("./pages/Settings");
+const loadAudit = () => import("./pages/Audit");
+const Dns = lazy(loadDns);
+const R2 = lazy(loadR2);
+const Settings = lazy(loadSettings);
+const Audit = lazy(loadAudit);
 type AuthStatus = {
   authenticated: boolean;
   username?: string;
@@ -137,10 +141,10 @@ function AuthScreen() {
 }
 const navigation = [
   { path: "/overview", label: "概览", icon: HouseIcon },
-  { path: "/dns", label: "DNS 管理", icon: TreeStructureIcon },
-  { path: "/r2", label: "R2 对象存储", icon: DatabaseIcon },
-  { path: "/audit", label: "操作记录", icon: ClockCounterClockwiseIcon },
-  { path: "/settings", label: "设置", icon: GearSixIcon },
+  { path: "/dns", label: "DNS 管理", icon: TreeStructureIcon, load: loadDns },
+  { path: "/r2", label: "R2 对象存储", icon: DatabaseIcon, load: loadR2 },
+  { path: "/audit", label: "操作记录", icon: ClockCounterClockwiseIcon, load: loadAudit },
+  { path: "/settings", label: "设置", icon: GearSixIcon, load: loadSettings },
 ];
 function NavigationMenu() {
   const navigate = useNavigate();
@@ -153,6 +157,8 @@ function NavigationMenu() {
           key={item.path}
           icon={item.icon}
           active={location.pathname.startsWith(item.path)}
+          onPointerEnter={() => void item.load?.().catch(() => undefined)}
+          onFocus={() => void item.load?.().catch(() => undefined)}
           onClick={() => {
             navigate(item.path);
             if (isMobile) setOpenMobile(false);
@@ -181,7 +187,6 @@ function Shell({ username }: { username: string }) {
     accounts.data?.find((item) => item.id === selected) ?? accounts.data?.[0];
   const navigate = useNavigate();
   const location = useLocation();
-  const client = useQueryClient();
   const { pending, run } = useAction();
   const pageSkeleton = (
     <PageSkeleton path={location.pathname} search={location.search} />
@@ -321,7 +326,6 @@ function Shell({ username }: { username: string }) {
                       return;
                     }
                     await api("/auth/logout", { method: "POST" });
-                    client.clear();
                     window.location.reload();
                   })
                 }

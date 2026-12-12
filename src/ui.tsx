@@ -24,6 +24,7 @@ import { Switch } from "@cloudflare/kumo/components/switch";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Text } from "@cloudflare/kumo/components/text";
 import {
+  MagnifyingGlassIcon,
   XIcon,
   WarningCircleIcon,
   ArrowClockwiseIcon,
@@ -38,6 +39,49 @@ export function Input({
   ...props
 }: ComponentProps<typeof KumoInput>) {
   return <KumoInput {...props} passwordManagerIgnore={passwordManagerIgnore} />;
+}
+
+export function SearchInput({
+  label,
+  value,
+  onChange,
+  maxLength,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  maxLength?: number;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="search-input">
+      <MagnifyingGlassIcon aria-hidden="true" />
+      <Input
+        ref={input}
+        aria-label={label}
+        placeholder={label}
+        maxLength={maxLength}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.nativeEvent.isComposing)
+            onChange("");
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label="清空搜索"
+          onClick={() => {
+            onChange("");
+            input.current?.focus();
+          }}
+        >
+          <XIcon size={15} />
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function FormDisclosure({
@@ -237,7 +281,7 @@ export class ErrorBoundary extends Component<
         <div className="panel">
           <ErrorState
             error={new Error("页面加载出现异常，请重试或刷新页面")}
-            retry={() => this.setState({ error: null })}
+            retry={() => window.location.reload()}
           />
         </div>
       );

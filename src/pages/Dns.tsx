@@ -7,7 +7,6 @@ import {
   PlusIcon,
   DownloadIcon,
   UploadIcon,
-  MagnifyingGlassIcon,
   TrashIcon,
   ArrowLeftIcon,
   FunnelIcon,
@@ -18,6 +17,7 @@ import { useAccount } from "../context";
 import {
   Button,
   RefreshButton,
+  SearchInput,
   Input,
   Switch,
   PageHeader,
@@ -189,13 +189,19 @@ function RecordForm({
         submit(event, (form) => {
           onBusyChange?.(true);
           void run(async () => {
-            const rawName = String(form.get("name")).trim();
+            const rawName = String(form.get("name")).trim().toLowerCase();
+            const host = rawName.replace(/\.$/, "");
+            if (!host || host.split(".").some((label) => !label || /\s/.test(label)))
+              throw new Error("请填写有效的记录名称");
+            const inZone = host === zoneName || host.endsWith(`.${zoneName}`);
+            if (rawName.endsWith(".") && !inZone)
+              throw new Error("完整域名必须属于当前域名");
             const name =
               rawName === "@"
                 ? zoneName
-                : rawName === zoneName || rawName.endsWith(`.${zoneName}`)
-                  ? rawName
-                  : `${rawName}.${zoneName}`;
+                : inZone
+                  ? host
+                  : `${host}.${zoneName}`;
             let structuredData: Record<string, unknown> | undefined;
             if (structuredTypes.includes(type)) {
               let parsed: unknown;
@@ -226,7 +232,9 @@ function RecordForm({
               method: record ? "PATCH" : "POST",
               body: input,
             });
-            await client.invalidateQueries({ queryKey: ["records"] });
+            await client.invalidateQueries({
+              queryKey: ["records", base],
+            });
             onClose();
           }, "DNS 记录已保存").finally(() => onBusyChange?.(false));
         })
@@ -388,6 +396,12 @@ function RecordForm({
 }
 export default function Dns() {
   const { account } = useAccount();
+  const [params] = useSearchParams();
+  return <DnsPage key={`${account?.id}:${params.get("zone") ?? ""}`} />;
+}
+
+function DnsPage() {
+  const { account } = useAccount();
   const [params, setParams] = useSearchParams();
   const zoneId = params.get("zone");
   const [search, setSearch] = useState("");
@@ -414,12 +428,12 @@ export default function Dns() {
   const zone = zones.data?.find((item) => item.id === zoneId);
   const base = `/accounts/${account?.id}/dns/zones/${zoneId}`;
   const records = useQuery({
-    queryKey: ["records", account?.id, zoneId],
+    queryKey: ["records", base],
     queryFn: ({ signal }) => api<DnsRecord[]>(`${base}/records`, { signal }),
     enabled: Boolean(account && zone),
   });
   const filtered = useMemo(() => {
-    const keyword = search.toLowerCase();
+    const keyword = search.trim().toLowerCase();
     return (records.data ?? []).filter(
       (record) =>
         `${record.name} ${record.content} ${record.comment ?? ""}`
@@ -430,8 +444,8 @@ export default function Dns() {
     );
   }, [records.data, search, type, proxy]);
   const selectedRecords = useMemo(
-    () => (records.data ?? []).filter((record) => selected.has(record.id)),
-    [records.data, selected],
+    () => filtered.filter((record) => selected.has(record.id)),
+    [filtered, selected],
   );
   const availableZones = useMemo(() => {
     const keyword = search.toLowerCase();
@@ -442,7 +456,7 @@ export default function Dns() {
   async function refreshRecords() {
     setSelected(new Set());
     await client.invalidateQueries({
-      queryKey: ["records", account?.id, zoneId],
+      queryKey: ["records", base],
     });
   }
   if (!account)
@@ -469,14 +483,7 @@ export default function Dns() {
           zone ? (
             <button
               className="text-link back-link"
-              onClick={() => {
-                setParams({});
-                setSearch("");
-                setType("all");
-                setProxy("all");
-                setEditing(null);
-                setSelected(new Set());
-              }}
+              onClick={() => setParams({})}
             >
               <ArrowLeftIcon size={14} />
               全部域名
@@ -498,15 +505,7 @@ export default function Dns() {
       ) : !zone ? (
         <>
           <div className="resource-search">
-            <div className="search-input">
-              <MagnifyingGlassIcon />
-              <Input
-                aria-label="搜索域名"
-                placeholder="搜索域名"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
+            <SearchInput label="搜索域名" value={search} onChange={setSearch} />
             <RefreshButton
               aria-label="刷新域名"
               loading={zones.isFetching}
@@ -537,10 +536,7 @@ export default function Dns() {
                         <Table.Cell>
                           <button
                             className="resource-link name-cell"
-                            onClick={() => {
-                              setParams({ zone: item.id });
-                              setSearch("");
-                            }}
+                            onClick={() => setParams({ zone: item.id })}
                           >
                             {item.name}
                           </button>
@@ -565,15 +561,7 @@ export default function Dns() {
       ) : (
         <>
           <div className="resource-toolbar dns-toolbar">
-            <div className="search-input">
-              <MagnifyingGlassIcon size={18} />
-              <Input
-                aria-label="搜索 DNS 记录"
-                placeholder="搜索 DNS 记录"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
+            <SearchInput label="搜索 DNS 记录" value={search} onChange={setSearch} />
             <Popover>
               <Popover.Trigger render={<Button />}>
                 <FunnelIcon size={18} />
@@ -716,7 +704,7 @@ export default function Dns() {
                 <Button
                   size="sm"
                   variant="secondary-destructive"
-                  disabled={recordSaving}
+                  disabled={pending || recordSaving}
                   onClick={() => setDeleting(selectedRecords)}
                 >
                   删除

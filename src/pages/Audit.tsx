@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { api, formatDate } from "../api";
 import {
   Button,
   RefreshButton,
-  Input,
+  SearchInput,
   PageHeader,
   ErrorState,
   EmptyState,
@@ -24,6 +23,7 @@ export default function Audit() {
   const page = pagination.term === searchTerm ? pagination.page : 1;
   const query = useQuery({
     queryKey: ["audit", page, searchTerm],
+    staleTime: 0,
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ page: String(page) });
       if (searchTerm) params.set("search", searchTerm);
@@ -38,16 +38,12 @@ export default function Audit() {
     <>
       <PageHeader title="操作记录" />
       <div className="resource-search">
-        <div className="search-input">
-          <MagnifyingGlassIcon />
-          <Input
-            aria-label="搜索操作记录"
-            placeholder="搜索操作记录"
-            value={search}
-            maxLength={200}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
+        <SearchInput
+          label="搜索操作记录"
+          value={search}
+          maxLength={200}
+          onChange={setSearch}
+        />
         <RefreshButton
           aria-label="刷新操作记录"
           loading={query.isFetching}
@@ -115,7 +111,7 @@ export default function Audit() {
               <div className="actions">
                 <Button
                   size="sm"
-                  disabled={page === 1}
+                  disabled={page === 1 || query.isPlaceholderData}
                   onClick={() =>
                     setPagination({ page: page - 1, term: searchTerm })
                   }
@@ -127,7 +123,7 @@ export default function Audit() {
                 </span>
                 <Button
                   size="sm"
-                  disabled={page >= totalPages}
+                  disabled={page >= totalPages || query.isPlaceholderData}
                   onClick={() =>
                     setPagination({ page: page + 1, term: searchTerm })
                   }
