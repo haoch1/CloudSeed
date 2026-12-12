@@ -38,6 +38,8 @@ export class Cloudflare {
     if (options.jurisdiction && options.jurisdiction !== "default")
       headers["cf-r2-jurisdiction"] = options.jurisdiction;
     let response: Response;
+    let text: string;
+    const signal = AbortSignal.timeout(30_000);
     try {
       response = await this.transport(
         `https://api.cloudflare.com/client/v4${path}`,
@@ -48,50 +50,51 @@ export class Cloudflare {
             options.body === undefined
               ? undefined
               : JSON.stringify(options.body),
-          signal: AbortSignal.timeout(30_000),
+          signal,
         },
       );
+      text = await response.text();
     } catch (error) {
       if (
-        error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError")
+        signal.aborted ||
+        (error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError"))
       ) {
         throw new ApiError(504, "请求 Cloudflare 超时，请稍后重试");
       }
       throw new ApiError(502, "无法连接 Cloudflare API，请检查网络");
     }
-    const text = await response.text();
+    const status = response.status === 401 || response.status === 403
+      ? 403
+      : response.status === 429 ? 429 : 502;
+    if (!text && response.ok && (options.method === "DELETE" || options.method === "PUT"))
+      return { result: undefined as T };
     let data: CloudflareResponse<T>;
     try {
-      data = (text ? JSON.parse(text) : {}) as CloudflareResponse<T>;
+      data = JSON.parse(text) as CloudflareResponse<T>;
     } catch {
       throw new ApiError(
-        response.status === 401 || response.status === 403
-          ? 403
-          : response.status === 429
-            ? 429
-            : 502,
+        status,
         `Cloudflare 返回了非 JSON 响应 (${response.status})`,
       );
     }
+    if (!data || typeof data !== "object" || Array.isArray(data))
+      throw new ApiError(status, "Cloudflare 响应格式异常");
     if (!response.ok || data.success === false) {
+      const errors = Array.isArray(data.errors)
+        ? data.errors.filter((error) => typeof error?.message === "string")
+        : [];
       const message =
-        data.errors
-          ?.map(
+        errors
+          .map(
             (error) =>
               `${error.message}${error.code ? ` (${error.code})` : ""}`,
           )
           .join("；") || `Cloudflare 请求失败 (${response.status})`;
-      throw new ApiError(
-        response.status === 401 || response.status === 403
-          ? 403
-          : response.status === 429
-            ? 429
-            : 502,
-        message,
-        data.errors,
-      );
+      throw new ApiError(status, message, errors);
     }
+    if (data.success !== true || (!options.method && data.result == null))
+      throw new ApiError(502, "Cloudflare 响应缺少有效结果");
     return { result: data.result, info: data.result_info };
   }
 
@@ -102,6 +105,8 @@ export class Cloudflare {
       const response = await this.call<T[]>(
         `${path}${separator}page=${page}&per_page=50`,
       );
+      if (!Array.isArray(response.result))
+        throw new ApiError(502, "Cloudflare 返回的列表格式异常");
       result.push(...response.result);
       if (page >= (response.info?.total_pages ?? 1)) return result;
     }

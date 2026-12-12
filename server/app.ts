@@ -103,6 +103,9 @@ export function createApp(store: Store, r2Client = cachedS3Client) {
         maxAge: "1y",
         immutable: true,
       }),
+      (_request, response) => {
+        response.set("Cache-Control", "no-store").sendStatus(404);
+      },
     );
     app.use(
       express.static(dist, {

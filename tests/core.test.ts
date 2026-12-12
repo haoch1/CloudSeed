@@ -695,6 +695,12 @@ test("认证、账号脱敏、DNS 代理 PATCH、R2 区域与上传校验的完�
       200,
     );
     assert.equal(store.listAudit(1).items[0].action, "创建 R2 文件夹");
+    const auditCount = store.listAudit(1).total;
+    // 客户端丢失确认响应后的清理请求不能抹掉完成状态。
+    assert.equal(
+      (await request(`${base}/uploads/${session.id}?jurisdiction=eu`, "DELETE")).status,
+      200,
+    );
     assert.equal(
       (
         await request(
@@ -705,6 +711,7 @@ test("认证、账号脱敏、DNS 代理 PATCH、R2 区域与上传校验的完�
       ).status,
       200,
     );
+    assert.equal(store.listAudit(1).total, auditCount);
     assert.equal(
       (await request(base, "DELETE", { confirmation: "wrong" })).status,
       400,

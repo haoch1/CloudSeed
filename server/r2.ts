@@ -474,6 +474,7 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         }),
       );
       uploadId = result.UploadId;
+      if (!uploadId) throw new ApiError(502, "R2 未返回分片上传标识");
     } else {
       url = await getSignedUrl(
         s3,
@@ -491,8 +492,8 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         },
       );
     }
-    store.pruneStaleUploads();
     try {
+      store.pruneStaleUploads();
       store.db
         .prepare(
           "INSERT INTO uploads(id,account_id,bucket,jurisdiction,object_key,size,upload_id,expected_etag,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -651,9 +652,16 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
         head.Metadata?.["cloudseed-upload"] !== upload.id
       )
         throw new ApiError(409, "文件校验失败，请重新上传");
-      store.db
-        .prepare("UPDATE uploads SET completed = 1 WHERE id = ?")
+      const completed = store.db
+        .prepare("UPDATE uploads SET completed = 1 WHERE id = ? AND completed = 0")
         .run(upload.id);
+      if (!completed.changes) {
+        const current = store.db
+          .prepare("SELECT 1 FROM uploads WHERE id = ? AND completed = 1")
+          .get(upload.id);
+        if (!current) throw new ApiError(409, "上传任务已取消或过期");
+        return response.json({ ok: true });
+      }
       store.audit(
         r2UploadAction(
           upload.object_key,
@@ -692,7 +700,9 @@ export function r2Routes(store: Store, clientFactory = cachedS3Client): Router {
             throw error;
         }
       }
-      store.db.prepare("DELETE FROM uploads WHERE id = ?").run(upload.id);
+      store.db
+        .prepare("DELETE FROM uploads WHERE id = ? AND completed = 0")
+        .run(upload.id);
       response.json({ ok: true });
     },
   );

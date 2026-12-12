@@ -38,20 +38,29 @@ export async function api<T>(
     if (options.signal?.aborted) throw error;
     throw new RequestError(0, "无法连接服务，请检查网络或服务状态");
   }
-  const data = await response
-    .json()
-    .catch(() => ({ error: "服务响应格式异常" }));
-  if (!response.ok) {
-    if (
-      response.status === 401 &&
-      (!path.startsWith("/auth/") || path === "/auth/session-duration")
-    )
-      window.dispatchEvent(new Event("session-expired"));
+  if (response.status === 401 && path !== "/auth/login" && path !== "/auth/setup")
+    window.dispatchEvent(new Event("session-expired"));
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
     throw new RequestError(
-      response.status,
-      data.error || `请求失败 (${response.status})`,
+      response.ok ? 502 : response.status,
+      `服务响应格式异常 (${response.status})`,
     );
   }
+  if (!response.ok) {
+    const message = data && typeof data === "object" && "error" in data
+      ? data.error
+      : undefined;
+    throw new RequestError(
+      response.status,
+      typeof message === "string" && message ? message : `请求失败 (${response.status})`,
+    );
+  }
+  if (!data || typeof data !== "object")
+    throw new RequestError(502, "服务响应格式异常");
   return data as T;
 }
 

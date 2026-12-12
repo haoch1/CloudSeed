@@ -1,4 +1,4 @@
-import { api, isDemoMode } from "./api";
+import { api, isDemoMode, RequestError } from "./api";
 
 interface UploadSession {
   id: string;
@@ -118,6 +118,22 @@ export async function uploadFile(
   });
   const uploadPath = `${base}/uploads/${session.id}`;
   const parts: { PartNumber: number; ETag: string }[] = [];
+  async function complete() {
+    const confirm = () => request(`${uploadPath}/complete`, {
+      method: "POST",
+      body: { parts },
+      signal,
+    });
+    try {
+      await confirm();
+    } catch (error) {
+      // 只重试幂等的完成确认，不重复上传文件。
+      if (!(error instanceof RequestError) ||
+          ![0, 502, 503, 504].includes(error.status)) throw error;
+      await waitWithAbort(500, signal);
+      await confirm();
+    }
+  }
   try {
     if (!session.multipart) {
       try {
@@ -134,10 +150,8 @@ export async function uploadFile(
       } catch (error) {
         if (signal.aborted) throw error;
         // 响应丢失时，后端通过对象标识和大小核对实际上传结果
-        await request(`${uploadPath}/complete`, {
-          method: "POST",
-          body: {},
-        }).catch(() => {
+        await complete().catch(() => {
+          signal.throwIfAborted();
           throw error;
         });
         onProgress(100);
@@ -145,11 +159,7 @@ export async function uploadFile(
       }
     } else {
       const totalParts = Math.ceil(file.size / session.partSize);
-      const partLoaded = new Array<number>(totalParts).fill(0);
-      const reportProgress = () => {
-        const loaded = partLoaded.reduce((sum, bytes) => sum + bytes, 0);
-        onProgress(Math.min(99, (loaded / file.size) * 100));
-      };
+      let loaded = 0;
       const multipartController = new AbortController();
       const onOuterAbort = () => multipartController.abort(signal.reason);
       if (signal.aborted) onOuterAbort();
@@ -159,6 +169,12 @@ export async function uploadFile(
         while (nextPartIndex < totalParts) {
           const partIndex = nextPartIndex++;
           const partNumber = partIndex + 1;
+          let partLoaded = 0;
+          const reportProgress = (bytes: number) => {
+            loaded += bytes - partLoaded;
+            partLoaded = bytes;
+            onProgress(Math.min(99, (loaded / file.size) * 100));
+          };
           const offset = partIndex * session.partSize;
           multipartController.signal.throwIfAborted();
           const blob = file.slice(
@@ -180,17 +196,12 @@ export async function uploadFile(
                 url,
                 blob,
                 multipartController.signal,
-                (bytes) => {
-                  partLoaded[partIndex] = bytes;
-                  reportProgress();
-                },
+                reportProgress,
               );
-              partLoaded[partIndex] = blob.size;
-              reportProgress();
+              reportProgress(blob.size);
               break;
             } catch (error) {
-              partLoaded[partIndex] = 0;
-              reportProgress();
+              reportProgress(0);
               if (multipartController.signal.aborted || attempt === 2) {
                 multipartController.abort(error);
                 throw error;
@@ -223,11 +234,7 @@ export async function uploadFile(
       }
       parts.sort((a, b) => a.PartNumber - b.PartNumber);
     }
-    await request(`${uploadPath}/complete`, {
-      method: "POST",
-      body: { parts },
-      signal,
-    });
+    await complete();
     onProgress(100);
   } catch (error) {
     await request(uploadPath, { method: "DELETE" }).catch(() => undefined);
