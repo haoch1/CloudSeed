@@ -10,6 +10,7 @@ import {
   TrashIcon,
   ArrowLeftIcon,
   FunnelIcon,
+  GlobeHemisphereWestIcon,
   BookOpenIcon,
 } from "@phosphor-icons/react";
 import { api, downloadJson, formatZonePlan } from "../api";
@@ -355,7 +356,7 @@ function RecordForm({
               aria-label="查看记录属性文档"
               title="记录属性文档"
             >
-              <BookOpenIcon size={12} aria-hidden="true" />
+              <BookOpenIcon size={16} aria-hidden="true" />
             </a>
           }
         >
@@ -520,8 +521,8 @@ function DnsPage() {
                 <Table layout="fixed" className="zones-table">
                   <colgroup>
                     <col />
-                    <col style={{ width: 110 }} />
-                    <col style={{ width: 110 }} />
+                    <col />
+                    <col />
                   </colgroup>
                   <Table.Header>
                     <Table.Row>
@@ -538,7 +539,8 @@ function DnsPage() {
                             className="resource-link name-cell"
                             onClick={() => setParams({ zone: item.id })}
                           >
-                            {item.name}
+                            <GlobeHemisphereWestIcon size={18} aria-hidden="true" />
+                            <span>{item.name}</span>
                           </button>
                         </Table.Cell>
                         <Table.Cell>
@@ -648,6 +650,7 @@ function DnsPage() {
               添加记录
             </Button>
             <RefreshButton
+              className="dns-refresh"
               aria-label="刷新 DNS 记录"
               loading={records.isFetching}
               onClick={() => void records.refetch()}
@@ -787,12 +790,12 @@ function DnsPage() {
                 }
               />
             ) : (
-              <div className="table-scroll">
+              <div className="table-scroll records-scroll">
                 <Table layout="fixed" className="dns-records-table">
                   <colgroup>
                     <col style={{ width: 44 }} />
-                    <col style={{ width: "24%" }} />
-                    <col style={{ width: 70 }} />
+                    <col className="record-name-column" />
+                    <col style={{ width: 94 }} />
                     <col />
                     <col style={{ width: 120 }} />
                     <col style={{ width: 90 }} />
@@ -824,7 +827,7 @@ function DnsPage() {
                       <Table.Head>代理状态</Table.Head>
                       <Table.Head>TTL</Table.Head>
                       <Table.Head>备注</Table.Head>
-                      <Table.Head />
+                      <Table.Head>操作</Table.Head>
                     </Table.Row>
                   </Table.Header>
                   <Table.Body>
@@ -857,7 +860,9 @@ function DnsPage() {
                                 {record.name}
                               </strong>
                             </Table.Cell>
-                            <Table.Cell>{record.type}</Table.Cell>
+                            <Table.Cell>
+                              <span className="record-type">{record.type}</span>
+                            </Table.Cell>
                             <Table.Cell>
                               <span
                                 className="record-content"
@@ -948,7 +953,7 @@ function DnsPage() {
                 </Table>
               </div>
             )}
-            {records.data && (
+            {records.data && filtered.length !== records.data.length && (
               <div className="table-footer">
                 显示 {filtered.length} 条，共 {records.data.length} 条记录
               </div>

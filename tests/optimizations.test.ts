@@ -20,7 +20,7 @@ import { compressMiddleware } from "../server/compress.js";
 import { createApp } from "../server/app.js";
 import { bootstrapAdmin } from "../server/auth.js";
 import { evictZoneCache } from "../server/dns.js";
-import { formatBytes } from "../src/api.js";
+import { formatBytes, formatStorageClass } from "../src/api.js";
 import { SkeletonLine, TableSkeleton } from "../src/Skeleton.js";
 import { accountId, zoneId, recordId, createFixtures } from "./fixtures.js";
 
@@ -152,6 +152,13 @@ test("cachedS3Client 复用相同凭据与区域的客户端实例", () => {
   assert.notEqual(first, eu);
   assert.notEqual(first, rotated);
   destroyS3Clients();
+});
+
+test("概览和存储桶列表统一显示存储类别，保留未识别的类别", () => {
+  assert.equal(formatStorageClass("Standard"), "标准存储");
+  assert.equal(formatStorageClass("InfrequentAccess"), "低频存储");
+  assert.equal(formatStorageClass(undefined), "标准存储");
+  assert.equal(formatStorageClass("Archive"), "Archive");
 });
 
 test("formatBytes 安全处理边界与非法数值", () => {

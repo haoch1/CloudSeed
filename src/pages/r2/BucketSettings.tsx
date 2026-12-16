@@ -327,6 +327,7 @@ export function BucketSettings({
           variant="secondary-destructive"
           onClick={() => setDeleting(true)}
         >
+          <TrashIcon size={16} aria-hidden="true" />
           删除存储桶
         </Button>
       </section>

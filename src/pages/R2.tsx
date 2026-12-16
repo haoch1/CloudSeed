@@ -14,7 +14,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
-  PlusIcon,
+  StackIcon,
+  FolderPlusIcon,
+  FileImageIcon,
+  FileAudioIcon,
+  FileVideoIcon,
+  FilePdfIcon,
+  FileTextIcon,
+  FileCodeIcon,
+  FileCsvIcon,
+  FileZipIcon,
   UploadSimpleIcon,
   FolderIcon,
   FileIcon,
@@ -29,7 +38,7 @@ import {
   XIcon,
   CloudArrowUpIcon,
 } from "@phosphor-icons/react";
-import { api, formatBytes, formatDate, r2ObjectUrl } from "../api";
+import { api, formatBytes, formatDate, formatStorageClass, r2ObjectUrl } from "../api";
 import { useAccount } from "../context";
 import {
   Button,
@@ -67,6 +76,47 @@ import type {
 } from "../../shared/types";
 
 const TextPreview = lazy(() => import("./r2/TextPreview"));
+
+const fileIcons = {
+  text: FileTextIcon,
+  code: FileCodeIcon,
+  table: FileCsvIcon,
+  image: FileImageIcon,
+  audio: FileAudioIcon,
+  video: FileVideoIcon,
+  pdf: FilePdfIcon,
+  archive: FileZipIcon,
+  other: FileIcon,
+};
+type FileGroup = keyof typeof fileIcons;
+const extensions: Record<Exclude<FileGroup, "other">, string[]> = {
+  text: ["txt", "md", "markdown", "log"],
+  code: [
+    "json", "js", "ts", "tsx", "jsx", "css", "html", "xml", "yml", "yaml",
+    "toml", "sh", "py", "go", "rs", "sql", "conf", "ini", "bash", "zsh",
+    "c", "cpp", "h", "swift", "kt",
+  ],
+  table: ["csv", "tsv"],
+  image: ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"],
+  video: ["mp4", "webm", "mov", "m4v"],
+  audio: ["mp3", "wav", "ogg", "m4a", "flac"],
+  pdf: ["pdf"],
+  archive: ["zip", "gz", "7z", "rar", "tar"],
+};
+const extensionGroups = new Map<string, FileGroup>();
+for (const [group, suffixes] of Object.entries(extensions)) {
+  for (const ext of suffixes) extensionGroups.set(ext, group as FileGroup);
+}
+
+function fileInfo(key: string) {
+  const extension = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
+  return { extension, group: extensionGroups.get(extension) ?? "other" };
+}
+
+function ObjectIcon({ name }: { name: string }) {
+  const Icon = fileIcons[fileInfo(name).group];
+  return <Icon size={19} weight="duotone" aria-hidden="true" />;
+}
 
 function ObjectLinks({
   base,
@@ -174,46 +224,12 @@ function FilePreview({
     url: string;
     status: "loaded" | "failed";
   }>();
-  const extension = item.key.split(".").at(-1)?.toLowerCase() || "";
-  const isText = [
-    "txt",
-    "md",
-    "markdown",
-    "json",
-    "csv",
-    "tsv",
-    "js",
-    "ts",
-    "tsx",
-    "jsx",
-    "css",
-    "html",
-    "xml",
-    "yml",
-    "yaml",
-    "log",
-    "toml",
-    "sh",
-    "py",
-    "go",
-    "rs",
-    "sql",
-    "conf",
-    "ini",
-    "bash",
-    "zsh",
-    "c",
-    "cpp",
-    "h",
-    "swift",
-    "kt",
-  ].includes(extension);
-  const isImage = [
-    "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico",
-  ].includes(extension);
-  const isVideo = ["mp4", "webm", "mov", "m4v"].includes(extension);
-  const isAudio = ["mp3", "wav", "ogg", "m4a", "flac"].includes(extension);
-  const isPdf = extension === "pdf";
+  const { extension, group } = fileInfo(item.key);
+  const isText = group === "text" || group === "code" || group === "table";
+  const isImage = group === "image";
+  const isVideo = group === "video";
+  const isAudio = group === "audio";
+  const isPdf = group === "pdf";
   const isMedia = isImage || isVideo || isAudio || isPdf;
   const textSupported = isText && item.size <= 1024 ** 2;
   const previewKind = isPdf
@@ -320,7 +336,7 @@ function FilePreview({
           <div className="preview-frame">
             <div className="preview-toolbar">
               <div className="preview-toolbar-title">
-                <FileIcon size={18} />
+                <ObjectIcon name={item.key} />
                 {isImage
                   ? "图片预览"
                   : isVideo
@@ -826,12 +842,12 @@ function Objects({
         <div className="actions">
           {!uploadOpen && (
             <Button disabled={uploading} onClick={() => setUploadOpen(true)}>
-              <UploadSimpleIcon size={18} />
+              <CloudArrowUpIcon size={18} />
               上传
             </Button>
           )}
           <Button variant="primary" onClick={() => setFolder(true)}>
-            <PlusIcon size={18} />
+            <FolderPlusIcon size={18} />
             添加文件夹
           </Button>
           <RefreshButton
@@ -865,7 +881,7 @@ function Objects({
             </Button>
           </div>
           <div className="upload-drop-target">
-            <UploadSimpleIcon size={128} aria-hidden="true" />
+            <CloudArrowUpIcon size={54} weight="duotone" aria-hidden="true" />
             <div>
               拖拽文件到此处，或
               <button
@@ -911,7 +927,7 @@ function Objects({
               {task.status === "done" ? (
                 <CheckCircleIcon className="inline-good" size={18} />
               ) : (
-                <FileIcon size={18} />
+                <ObjectIcon name={task.key} />
               )}
               <div>
                 <strong className="ellipsis">{task.key}</strong>
@@ -1023,8 +1039,8 @@ function Objects({
                         className="resource-link name-cell"
                         onClick={() => setPrefix(folder)}
                       >
-                        <FolderIcon size={18} />
-                        {folder.slice(prefix.length)}
+                        <FolderIcon size={19} weight="duotone" aria-hidden="true" />
+                        <span>{folder.slice(prefix.length)}</span>
                       </button>
                     </Table.Cell>
                     <Table.Cell>—</Table.Cell>
@@ -1063,6 +1079,7 @@ function Objects({
                         className="file-name"
                         onClick={() => setPreview(item)}
                       >
+                        <ObjectIcon name={item.key} />
                         <span>{item.key.slice(prefix.length)}</span>
                       </button>
                     </Table.Cell>
@@ -1333,18 +1350,18 @@ export default function R2() {
   return (
     <>
       {bucket ? (
-        <div className="bucket-heading">
-          <button
-            className="text-link back-link"
-            onClick={() => setParams({ jurisdiction })}
-          >
-            <ArrowLeftIcon size={16} />
-            全部存储桶
-          </button>
-          <Text variant="heading" size="lg" as="h1">
-            {bucket}
-          </Text>
-        </div>
+        <PageHeader
+          title={bucket}
+          eyebrow={
+            <button
+              className="text-link back-link"
+              onClick={() => setParams({ jurisdiction })}
+            >
+              <ArrowLeftIcon size={14} />
+              全部存储桶
+            </button>
+          }
+        />
       ) : (
         <PageHeader title="R2 对象存储" />
       )}
@@ -1404,13 +1421,12 @@ export default function R2() {
                             className="resource-link name-cell"
                             onClick={() => changeParams({ bucket: item.name })}
                           >
-                            {item.name}
+                            <StackIcon size={18} aria-hidden="true" />
+                            <span>{item.name}</span>
                           </button>
                         </Table.Cell>
                         <Table.Cell>
-                          {item.storage_class === "InfrequentAccess"
-                            ? "低频存储"
-                            : "标准存储"}
+                          {formatStorageClass(item.storage_class)}
                         </Table.Cell>
                         <Table.Cell className="muted nowrap">
                           {formatDate(item.creation_date)}

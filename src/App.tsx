@@ -19,13 +19,14 @@ import {
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sidebar, useSidebar } from "@cloudflare/kumo/components/sidebar";
+import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { CloudflareLogo } from "@cloudflare/kumo/components/cloudflare-logo";
 import {
-  HouseIcon,
-  TreeStructureIcon,
-  DatabaseIcon,
-  UserIcon,
-  ClockCounterClockwiseIcon,
+  SquaresFourIcon,
+  GlobeHemisphereWestIcon,
+  StackIcon,
+  UserCircleIcon,
+  ListChecksIcon,
   GearSixIcon,
   MoonIcon,
   SunIcon,
@@ -140,23 +141,48 @@ function AuthScreen() {
   );
 }
 const navigation = [
-  { path: "/overview", label: "概览", icon: HouseIcon },
-  { path: "/dns", label: "DNS 管理", icon: TreeStructureIcon, load: loadDns },
-  { path: "/r2", label: "R2 对象存储", icon: DatabaseIcon, load: loadR2 },
-  { path: "/audit", label: "操作记录", icon: ClockCounterClockwiseIcon, load: loadAudit },
+  { path: "/overview", label: "概览", icon: SquaresFourIcon },
+  { path: "/dns", label: "DNS 管理", icon: GlobeHemisphereWestIcon, load: loadDns },
+  { path: "/r2", label: "R2 对象存储", icon: StackIcon, load: loadR2 },
+  { path: "/audit", label: "操作记录", icon: ListChecksIcon, load: loadAudit },
   { path: "/settings", label: "设置", icon: GearSixIcon, load: loadSettings },
 ];
+function TopbarButton({
+  label,
+  hint = label,
+  children,
+  ...props
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip
+      side="bottom"
+      content={hint}
+      render={<Button variant="ghost" shape="square" aria-label={label} {...props} />}
+    >
+      {children}
+    </Tooltip>
+  );
+}
+
 function NavigationMenu() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isMobile, setOpenMobile } = useSidebar();
+  const path = location.pathname.replace(/\/+$/, "");
   return (
     <Sidebar.Menu>
       {navigation.map((item) => (
         <Sidebar.MenuButton
           key={item.path}
           icon={item.icon}
-          active={location.pathname.startsWith(item.path)}
+          active={path === item.path}
+          aria-current={path === item.path ? "page" : undefined}
           onPointerEnter={() => void item.load?.().catch(() => undefined)}
           onFocus={() => void item.load?.().catch(() => undefined)}
           onClick={() => {
@@ -296,27 +322,21 @@ function Shell({ username }: { username: string }) {
                   </Button>
                 </>
               )}
-              <Button
-                variant="ghost"
-                shape="square"
-                aria-label={dark ? "切换浅色模式" : "切换深色模式"}
+              <TopbarButton
+                label={dark ? "切换浅色模式" : "切换深色模式"}
                 onClick={() => setDark((value) => !value)}
               >
                 {dark ? <SunIcon size={19} /> : <MoonIcon size={19} />}
-              </Button>
-              <Button
-                variant="ghost"
-                shape="square"
-                aria-label="账号管理"
-                title={username}
+              </TopbarButton>
+              <TopbarButton
+                label="账号管理"
+                hint={`账号管理 · ${username}`}
                 onClick={() => navigate("/settings?tab=accounts")}
               >
-                <UserIcon size={19} />
-              </Button>
-              <Button
-                variant="ghost"
-                shape="square"
-                aria-label={demo ? "退出演示" : "退出登录"}
+                <UserCircleIcon size={19} />
+              </TopbarButton>
+              <TopbarButton
+                label={demo ? "退出演示" : "退出登录"}
                 disabled={pending}
                 onClick={() =>
                   run(async () => {
@@ -331,7 +351,7 @@ function Shell({ username }: { username: string }) {
                 }
               >
                 <SignOutIcon size={19} />
-              </Button>
+              </TopbarButton>
             </div>
           </header>
           <main className="page-content">

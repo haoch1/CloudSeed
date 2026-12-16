@@ -103,6 +103,11 @@ export function formatZonePlan(name?: string): string {
   return value ? (zonePlanLabels.get(value.toLowerCase()) ?? value) : "—";
 }
 
+export function formatStorageClass(value?: string): string {
+  if (value === "InfrequentAccess") return "低频存储";
+  return !value || value === "Standard" ? "标准存储" : value;
+}
+
 export function r2ObjectUrl(domain: string, key: string): string {
   return `https://${domain}/${key.split("/").map(encodeURIComponent).join("/")}`;
 }

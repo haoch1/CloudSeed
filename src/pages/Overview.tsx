@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { ArrowRightIcon, PlusIcon } from "@phosphor-icons/react";
-import { api } from "../api";
+import { Badge } from "@cloudflare/kumo/components/badge";
+import { ArrowRightIcon, GlobeHemisphereWestIcon, StackIcon, PlusIcon } from "@phosphor-icons/react";
+import { api, formatStorageClass } from "../api";
 import { useAccount } from "../context";
 import {
   Button,
@@ -11,6 +12,7 @@ import {
   EmptyState,
   ErrorState,
   Table,
+  Status,
 } from "../ui";
 import { TableSkeleton } from "../Skeleton";
 import type { Bucket, Zone } from "../../shared/types";
@@ -65,9 +67,13 @@ export function Overview() {
         <div className="overview-resources">
           <section className="panel">
             <div className="section-heading">
-              <Text variant="heading" as="h2">
-                域名
-              </Text>
+              <div className="resource-title">
+                <GlobeHemisphereWestIcon size={20} weight="duotone" aria-hidden="true" />
+                <Text variant="heading" as="h2">域名</Text>
+                {zones.data && (
+                  <Badge variant="secondary">{zones.data.length}</Badge>
+                )}
+              </div>
               <Button
                 variant="ghost"
                 size="sm"
@@ -100,6 +106,7 @@ export function Overview() {
                             {zone.name}
                           </button>
                         </Table.Cell>
+                        <Table.Cell><Status value={zone.status} /></Table.Cell>
                       </Table.Row>
                     ))}
                   </Table.Body>
@@ -109,9 +116,13 @@ export function Overview() {
           </section>
           <section className="panel">
             <div className="section-heading">
-              <Text variant="heading" as="h2">
-                R2 存储桶
-              </Text>
+              <div className="resource-title">
+                <StackIcon size={20} weight="duotone" aria-hidden="true" />
+                <Text variant="heading" as="h2">R2 存储桶</Text>
+                {buckets.data && (
+                  <Badge variant="secondary">{buckets.data.length}</Badge>
+                )}
+              </div>
               <Button variant="ghost" size="sm" onClick={() => navigate("/r2")}>
                 查看全部
                 <ArrowRightIcon size={16} />
@@ -143,6 +154,9 @@ export function Overview() {
                           >
                             {bucket.name}
                           </button>
+                        </Table.Cell>
+                        <Table.Cell>
+                          {formatStorageClass(bucket.storage_class)}
                         </Table.Cell>
                       </Table.Row>
                     ))}

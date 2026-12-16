@@ -160,10 +160,10 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
             <Table layout="fixed" className="accounts-table">
               <colgroup>
                 <col />
-                <col style={{ width: 300 }} />
-                <col style={{ width: 150 }} />
-                <col style={{ width: 200 }} />
-                <col style={{ width: 280 }} />
+                <col style={{ width: 264 }} />
+                <col style={{ width: 126 }} />
+                <col style={{ width: 184 }} />
+                <col style={{ width: 234 }} />
               </colgroup>
               <Table.Header>
                 <Table.Row>
@@ -241,7 +241,7 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
                           aria-label={`编辑 ${account.name}`}
                           onClick={() => setEditing(account)}
                         >
-                          <PencilSimpleIcon />
+                          <PencilSimpleIcon size={16} />
                         </Button>
                         <Button
                           size="sm"
@@ -250,7 +250,7 @@ export default function Accounts({ navigation }: { navigation: ReactNode }) {
                           aria-label={`移除 ${account.name}`}
                           onClick={() => setDeleting(account)}
                         >
-                          <TrashIcon />
+                          <TrashIcon size={16} />
                         </Button>
                       </div>
                     </Table.Cell>

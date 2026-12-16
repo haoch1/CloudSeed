@@ -16,6 +16,7 @@ import {
   Button,
   RefreshButton as KumoRefreshButton,
 } from "@cloudflare/kumo/components/button";
+import { Badge } from "@cloudflare/kumo/components/badge";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Collapsible } from "@cloudflare/kumo/components/collapsible";
 import { Input as KumoInput } from "@cloudflare/kumo/components/input";
@@ -24,6 +25,7 @@ import { Switch } from "@cloudflare/kumo/components/switch";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Text } from "@cloudflare/kumo/components/text";
 import {
+  TrayIcon,
   MagnifyingGlassIcon,
   XIcon,
   WarningCircleIcon,
@@ -419,6 +421,7 @@ export function EmptyState({
   return (
     <Empty
       className="empty-state"
+      icon={<TrayIcon weight="duotone" size={32} aria-hidden="true" />}
       title={title}
       description={description}
       contents={action}
@@ -501,7 +504,6 @@ export function Field({
   );
 }
 export function Status({ value }: { value: string }) {
-  const good = ["active", "success", "connected", "enabled"].includes(value);
   const labels: Record<string, string> = {
     active: "正常",
     pending: "待生效",
@@ -511,14 +513,14 @@ export function Status({ value }: { value: string }) {
     moved: "迁移中",
     deactivated: "已停用",
   };
-  return (
-    <span
-      className={`status ${good ? "status-good" : ["failed", "deactivated"].includes(value) ? "status-bad" : "status-neutral"}`}
-    >
-      <span />
-      {labels[value] || value}
-    </span>
-  );
+  const variant = ["active", "success", "connected", "enabled"].includes(value)
+    ? "success"
+    : ["failed", "deactivated"].includes(value)
+      ? "error"
+      : ["pending", "partial", "moved"].includes(value)
+        ? "warning"
+        : "secondary";
+  return <Badge variant={variant}>{labels[value] || value}</Badge>;
 }
 export function submit(event: FormEvent, callback: (data: FormData) => void) {
   event.preventDefault();

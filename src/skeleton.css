@@ -51,15 +51,15 @@
 .skeleton-table-footer {
   display: grid;
   align-items: center;
-  min-height: 53px;
+  min-height: 48px;
   padding: 12px 20px;
   gap: clamp(4px, 2vw, 20px);
 }
 
 .skeleton-table-head,
 .skeleton-table-footer {
-  min-height: 49px;
-  background: var(--color-kumo-recessed);
+  min-height: 45px;
+  background: var(--color-kumo-canvas);
 }
 
 .skeleton-table-row + .skeleton-table-row,

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 const tableColumns = {
-  summary: [1],
+  summary: [4, 1],
   zones: [5, 1, 1],
   records: [0.35, 3, 0.8, 4, 1.5, 1, 1, 0.7],
   buckets: [5, 1.3, 1.8],
