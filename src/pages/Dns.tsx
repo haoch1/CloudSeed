@@ -36,6 +36,7 @@ import {
   useToast,
 } from "../ui";
 import { SkeletonLine, TableSkeleton, ToolbarShape } from "../Skeleton";
+import { sortDnsRecords } from "../../shared/dns";
 import type { DnsRecord, Zone } from "../../shared/types";
 const recordTypes = [
   "A",
@@ -433,9 +434,13 @@ function DnsPage() {
     queryFn: ({ signal }) => api<DnsRecord[]>(`${base}/records`, { signal }),
     enabled: Boolean(account && zone),
   });
+  const sortedRecords = useMemo(
+    () => sortDnsRecords(records.data ?? []),
+    [records.data],
+  );
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    return (records.data ?? []).filter(
+    return sortedRecords.filter(
       (record) =>
         `${record.name} ${record.content} ${record.comment ?? ""}`
           .toLowerCase()
@@ -443,7 +448,7 @@ function DnsPage() {
         (type === "all" || type === record.type) &&
         (proxy === "all" || String(Boolean(record.proxied)) === proxy),
     );
-  }, [records.data, search, type, proxy]);
+  }, [sortedRecords, search, type, proxy]);
   const selectedRecords = useMemo(
     () => filtered.filter((record) => selected.has(record.id)),
     [filtered, selected],
@@ -634,7 +639,7 @@ function DnsPage() {
               onClick={() =>
                 downloadJson(
                   `${zone.name}-dns.json`,
-                  records.data?.map(writableRecord),
+                  sortedRecords.map(writableRecord),
                 )
               }
             >
